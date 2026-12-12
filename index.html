@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pocket Hatch: Elemental Friends</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- Firebase Compat SDKs (Only activated when firebase-config.js has real keys) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+</head>
+<body>
+
+  <!-- ==================== 1. LOGIN SCREEN ==================== -->
+  <section id="screen-login" class="center-screen">
+    <div class="auth-card">
+      <div class="game-logo">Pocket Hatch</div>
+      <div style="font-weight:800;color:#fcd34d;margin-bottom:6px;letter-spacing:0.06em;">ELEMENTAL FRIENDS</div>
+      <p class="subtitle">Hatch your elemental companion, master English Grades 6–9, battle classmates & conquer the 19:30 World Boss!</p>
+      <div style="display:flex;justify-content:center;gap:12px;margin-bottom:20px;">
+        <img src="assets/pets/fire_base.png" style="width:70px;height:70px;border-radius:14px;" alt="Fire Pet" />
+        <img src="assets/pets/aethelgard_egg.png" style="width:76px;height:76px;border-radius:14px;" alt="Mythic Egg" />
+        <img src="assets/pets/water_base.png" style="width:70px;height:70px;border-radius:14px;" alt="Water Pet" />
+      </div>
+      <div id="mode-indicator" class="badge rarity-Rare" style="margin-bottom:16px;">Checking Mode...</div>
+      <div style="display:grid;gap:10px;">
+        <button id="btn-google-login" class="btn btn-primary" onclick="App.loginWithGoogle()">
+          🔐 Sign in with Gmail (Google Account)
+        </button>
+        <div style="color:var(--muted);font-size:0.8rem;margin:4px 0;">— or quick classroom test —</div>
+        <div class="form-group" style="margin-bottom:6px;">
+          <input id="demo-email-input" class="form-control" type="email" placeholder="Enter Student Gmail (e.g. minh.6a@gmail.com)" value="student01@gmail.com" />
+        </div>
+        <button class="btn btn-gold" onclick="App.loginDemoStudent()">🎮 Enter as Student (Demo / Offline)</button>
+        <button class="btn btn-outline" onclick="App.openTeacherPinLogin()">👩‍🏫 Teacher Admin Portal</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 2. REGISTRATION / PROFILE SETUP ==================== -->
+  <section id="screen-register" class="center-screen hidden">
+    <div class="auth-card" style="max-width:600px;">
+      <h2 style="margin-bottom:6px;">Create Your Trainer Profile</h2>
+      <p class="subtitle">Choose your name, character room, and avatar frame. Selecting a Rare+ frame requires Teacher approval.</p>
+      <div class="form-group">
+        <label>Trainer Name (In-Game Display Name)</label>
+        <input id="reg-name" class="form-control" maxlength="20" placeholder="e.g. Alex Nguyen" />
+      </div>
+      <div class="form-group">
+        <label>Select Character & Personal Room</label>
+        <div class="picker-grid">
+          <div class="pick-option selected" id="pick-male" onclick="App.selectGender('male')">
+            <img src="assets/avatars/male.png" alt="Male" />
+            <div style="font-weight:700;font-size:0.85rem;margin-top:4px;">Male Room</div>
+          </div>
+          <div class="pick-option" id="pick-female" onclick="App.selectGender('female')">
+            <img src="assets/avatars/female.png" alt="Female" />
+            <div style="font-weight:700;font-size:0.85rem;margin-top:4px;">Female Room</div>
+          </div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Starter Avatar Frame (Rare frames trigger Teacher Approval notification)</label>
+        <div class="picker-grid" id="reg-frame-picker"></div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="App.submitRegistration()">
+        Continue to Egg Sanctuary →
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== 3. WAITING FOR TEACHER APPROVAL ==================== -->
+  <section id="screen-pending" class="center-screen hidden">
+    <div class="auth-card">
+      <div style="font-size:3rem;margin-bottom:10px;">⏳</div>
+      <h2>Waiting for Teacher Approval</h2>
+      <p class="subtitle" style="margin-top:8px;">
+        Your profile (with a Rare Avatar Frame) has been sent to your Teacher for approval.
+        Once accepted, you will receive your Trainer ID and spin for your starter egg!
+      </p>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="App.checkApprovalStatus()">🔄 Check Approval</button>
+        <button class="btn btn-outline" onclick="App.openTeacherPinLogin()">👩‍🏫 Open Teacher Dashboard</button>
+        <button class="btn btn-rose" onclick="App.logout()">Logout</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 4. EGG GACHA & HATCHING ==================== -->
+  <section id="screen-gacha" class="center-screen hidden">
+    <div class="auth-card" style="max-width:560px;">
+      <h2>✨ Elemental Egg Sanctuary ✨</h2>
+      <p class="subtitle">Spin the wheel to discover 1 of 18 Elemental Eggs & a random Nature!</p>
+      <div class="egg-stage">
+        <img id="gacha-egg-img" src="assets/pets/normal_egg.png" alt="Elemental Egg" />
+      </div>
+      <div id="gacha-info" style="margin-bottom:16px;">
+        <div style="font-size:1.25rem;font-weight:800;" id="gacha-pet-title">Ready to Spin!</div>
+        <div id="gacha-nature-text" style="color:var(--gold-light);font-weight:700;margin-top:4px;"></div>
+        <div id="gacha-desc" style="color:var(--muted);font-size:0.86rem;margin-top:4px;">Press Spin to summon your starter companion.</div>
+      </div>
+      <div id="gacha-actions" style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+        <button id="btn-spin-egg" class="btn btn-gold" onclick="App.spinEggWheel()">🎲 Spin Starter Egg</button>
+        <button id="btn-reroll-egg" class="btn btn-outline hidden" onclick="App.startRerollQuiz()">📝 Re-roll (10 Easy Qs)</button>
+        <button id="btn-accept-egg" class="btn btn-emerald hidden" onclick="App.startHatchTest()">🐣 Accept & Hatch Test</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 5. MAIN GAME APP ==================== -->
+  <div id="app-shell" class="hidden">
+    <!-- Top HUD -->
+    <header class="top-hud">
+      <div class="hud-profile">
+        <div class="avatar-wrap">
+          <img id="hud-avatar" class="avatar-img" src="assets/avatars/male.png" alt="Avatar" />
+          <img id="hud-frame" class="frame-img hidden" src="" alt="Frame" />
+        </div>
+        <div>
+          <div style="font-weight:800;font-size:1rem;display:flex;align-items:center;gap:8px;">
+            <span id="hud-name">Trainer</span>
+            <span id="hud-id" class="badge rarity-Common">#PH-0001</span>
+          </div>
+          <div style="font-size:0.78rem;color:var(--muted);" id="hud-map-unlock">Map 1 Unlocked • Grade 6</div>
+        </div>
+      </div>
+      <div class="hud-stats">
+        <div class="stat-pill">💰 <span id="hud-gold">0</span> Gold</div>
+        <div class="stat-pill" title="5 Stamina per battle. +5 every hour (Max 30).">⚡ <span id="hud-stamina">30/30</span> <span id="hud-stamina-timer" style="font-size:0.75rem;color:var(--muted);"></span></div>
+        <div class="stat-pill">🥅 <span id="hud-nets">4</span> Nets</div>
+        <div class="stat-pill">🧪 <span id="hud-potions">2</span> Potions</div>
+        <button class="btn btn-sm btn-outline" id="btn-mute" onclick="App.toggleMute()">🔊 Sound</button>
+        <button class="btn btn-sm btn-violet" onclick="App.openTeacherPinLogin()">👩‍🏫 Teacher</button>
+        <button class="btn btn-sm btn-rose" onclick="App.logout()">Exit</button>
+      </div>
+    </header>
+
+    <!-- Daily 19:30 World Boss Alert Banner -->
+    <div id="world-boss-banner" class="boss-banner hidden">
+      <div>
+        <strong>🔥 DAILY 19:30 WORLD BOSS RAID IS LIVE!</strong>
+        <span style="margin-left:8px;font-size:0.9rem;">Team up with your classmates to defeat the Primordial Boss — Last Hit has a chance for Legendary Loot!</span>
+      </div>
+      <button class="btn btn-gold btn-sm" onclick="App.enterWorldBoss()">⚔️ Join Boss Raid Now!</button>
+    </div>
+
+    <main class="main-wrap">
+      <!-- VIEW: MY ROOM (HOME) -->
+      <section id="view-room">
+        <div id="room-stage" class="room-stage">
+          <div class="room-overlay-top">
+            <div class="stat-pill" style="background:rgba(15,23,42,0.85);">🏠 My Personal Room</div>
+            <div class="stat-pill" style="background:rgba(15,23,42,0.85);" id="room-boss-clock">🕒 World Boss: 19:30 Daily</div>
+          </div>
+          <div id="room-pet-spot" class="room-pet-spot" onclick="App.switchView('pets')" title="Click to inspect your Pet">
+            <img id="room-pet-img" src="assets/pets/normal_base.png" alt="Active Pet" />
+            <div><span id="room-pet-label" class="pet-nameplate">Lv.2 Pet</span></div>
+          </div>
+        </div>
+
+        <div class="action-dock">
+          <button class="dock-btn" onclick="App.switchView('adventure')"><span class="icon">🗺️</span><span>Adventure Maps</span></button>
+          <button class="dock-btn" onclick="App.switchView('pets')"><span class="icon">🐾</span><span>My Pets (<span id="dock-pet-count">1</span>/5)</span></button>
+          <button class="dock-btn" onclick="App.switchView('bag')"><span class="icon">🎒</span><span>Bag (<span id="dock-bag-count">0</span>/9)</span></button>
+          <button class="dock-btn" onclick="App.switchView('shop')"><span class="icon">🛒</span><span>Item Shop</span></button>
+          <button class="dock-btn" onclick="App.switchView('pvp')"><span class="icon">⚔️</span><span>PvP Arena</span></button>
+          <button class="dock-btn" onclick="App.switchView('friends')"><span class="icon">🤝</span><span>Friends & Trade</span></button>
+        </div>
+      </section>
+
+      <!-- VIEW: ADVENTURE MAPS -->
+      <section id="view-adventure" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>🗺️ Elemental Adventure</h2>
+            <p style="font-size:0.85rem;color:var(--muted);">Battle 3 random wild pets or challenge all 5 Map Leaders to unlock the next Map (5 Stamina / battle).</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm btn-gold" onclick="App.refreshWildPets()">🔄 Refresh 3 Wild Pets</button>
+            <button class="btn btn-sm btn-outline" onclick="App.switchView('room')">🏠 Home Room</button>
+          </div>
+        </div>
+        <div id="map-tabs" class="map-tabs"></div>
+        <div id="map-canvas" class="map-canvas">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div class="stat-pill" id="map-title-pill">Map 1: Meadow of Beginnings (Lv 1–5)</div>
+            <div class="stat-pill" id="map-grade-pill">Grade 6 — Global Success</div>
+          </div>
+          <div>
+            <div style="font-weight:800;margin-bottom:6px;text-shadow:0 2px 6px #000;">🌿 Wild Pets Nearby (Click to Battle or Catch!)</div>
+            <div id="wild-grid" class="wild-grid"></div>
+          </div>
+        </div>
+        <div style="margin-top:18px;">
+          <h3 style="margin-bottom:6px;">👑 Map Leaders (<span id="leader-progress">0/5</span> Defeated — Beat all 5 to unlock next Map!)</h3>
+          <div id="leaders-row" class="leaders-row"></div>
+        </div>
+      </section>
+
+      <!-- VIEW: BATTLE ARENA -->
+      <section id="view-battle" class="panel hidden">
+        <div class="panel-header">
+          <h2 id="battle-title">⚔️ Wild Battle</h2>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="battle-type-hint" class="badge rarity-Rare">Type Matchup</span>
+            <button class="btn btn-sm btn-rose" onclick="App.fleeBattle()">🏃 Flee</button>
+          </div>
+        </div>
+        <div id="battle-stage" class="battle-stage">
+          <div class="battle-combatants">
+            <!-- Player Side (Back View) -->
+            <div class="combatant player-side">
+              <div class="hp-box">
+                <div style="display:flex;justify-content:space-between;font-weight:800;font-size:0.86rem;">
+                  <span id="b-p-name">Player Pet</span>
+                  <span id="b-p-lv">Lv.2</span>
+                </div>
+                <div class="hp-bar-track"><div id="b-p-hpbar" class="hp-bar-fill" style="width:100%;"></div></div>
+                <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:var(--muted);margin-top:3px;">
+                  <span id="b-p-hptext">100/100 HP</span>
+                  <span id="b-p-status"></span>
+                </div>
+              </div>
+              <img id="b-p-img" src="assets/pets/normal_base_back.png" alt="Your Pet Back View" />
+            </div>
+
+            <!-- Enemy Side (Front View) -->
+            <div class="combatant enemy-side">
+              <div class="hp-box">
+                <div style="display:flex;justify-content:space-between;font-weight:800;font-size:0.86rem;">
+                  <span id="b-e-name">Enemy Pet</span>
+                  <span id="b-e-lv">Lv.2</span>
+                </div>
+                <div class="hp-bar-track"><div id="b-e-hpbar" class="hp-bar-fill" style="width:100%;"></div></div>
+                <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:var(--muted);margin-top:3px;">
+                  <span id="b-e-hptext">100/100 HP</span>
+                  <span id="b-e-status"></span>
+                </div>
+              </div>
+              <img id="b-e-img" src="assets/pets/fire_base.png" alt="Enemy Pet Front View" />
+            </div>
+          </div>
+
+          <div id="battle-log" class="battle-log">Choose a skill and answer the English question within 20 seconds to attack!</div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+          <button class="btn btn-emerald btn-sm" id="btn-use-potion" onclick="App.useBattlePotion()">🧪 Use HP Potion (+45% HP)</button>
+          <button class="btn btn-primary btn-sm" id="btn-switch-pet" onclick="App.openSwitchPetModal()">🔄 Switch Pet</button>
+          <button class="btn btn-gold btn-sm" id="btn-catch-pet" onclick="App.attemptCatchPet()">🥅 Throw Catch Net</button>
+        </div>
+        <div id="battle-skills" class="skills-grid"></div>
+      </section>
+
+      <!-- VIEW: MY PETS (MAX 5) -->
+      <section id="view-pets" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>🐾 My Pet Team (Max 5 Pets)</h2>
+            <p style="font-size:0.85rem;color:var(--muted);">Set your Active Pet, inspect stats, equip Held Items, or release pets to make space.</p>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="App.switchView('room')">🏠 Home Room</button>
+        </div>
+        <div id="pets-grid" class="cards-grid"></div>
+      </section>
+
+      <!-- VIEW: BAG (9 SLOTS) -->
+      <section id="view-bag" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>🎒 Inventory Bag (9 Slots Max)</h2>
+            <p style="font-size:0.85rem;color:var(--muted);">Equip Held Items to your Active Pet, sell extra items for Gold, or trade with friends.</p>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="App.switchView('room')">🏠 Home Room</button>
+        </div>
+        <div id="bag-grid" class="bag-grid"></div>
+      </section>
+
+      <!-- VIEW: SHOP -->
+      <section id="view-shop" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>🛒 Elemental Shop</h2>
+            <p style="font-size:0.85rem;color:var(--muted);">Spend Gold earned from English battles on supplies, frames, and rare battle relics!</p>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="App.switchView('room')">🏠 Home Room</button>
+        </div>
+        <h3 style="margin-bottom:10px;">⚡ Essentials & Supplies</h3>
+        <div id="shop-consumables" class="cards-grid" style="margin-bottom:20px;"></div>
+        <h3 style="margin-bottom:10px;">💎 Rare & Epic Battle Relics (High Price)</h3>
+        <div id="shop-relics" class="cards-grid" style="margin-bottom:20px;"></div>
+        <h3 style="margin-bottom:10px;">🖼️ Avatar Frames</h3>
+        <div id="shop-frames" class="cards-grid"></div>
+      </section>
+
+      <!-- VIEW: PVP ARENA -->
+      <section id="view-pvp" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>⚔️ Classmate PvP Arena</h2>
+            <p style="font-size:0.85rem;color:var(--muted);">Challenge friends in Real-Time Arena (RTA) or battle their offline pet team (AI-controlled)!</p>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="App.switchView('room')">🏠 Home Room</button>
+        </div>
+        <div id="pvp-opponents" class="cards-grid"></div>
+      </section>
+
+      <!-- VIEW: FRIENDS & TRADE -->
+      <section id="view-friends" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>🤝 Friends & Item Trade</h2>
+            <p style="font-size:0.85rem;color:var(--muted);">Add classmates by their Trainer ID (e.g. #PH-1002), send messages, or trade Held Items!</p>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="App.switchView('room')">🏠 Home Room</button>
+        </div>
+        <div style="display:flex;gap:8px;max-width:460px;margin-bottom:16px;">
+          <input id="friend-id-input" class="form-control" placeholder="Enter Friend ID (e.g. #PH-1002)" />
+          <button class="btn btn-primary" onclick="App.addFriendById()">➕ Add</button>
+        </div>
+        <div id="friends-list" class="cards-grid"></div>
+      </section>
+
+      <!-- VIEW: TEACHER DASHBOARD -->
+      <section id="view-teacher" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>👩‍🏫 Teacher Management Dashboard</h2>
+            <p style="font-size:0.85rem;color:var(--muted);">Approve student registrations, delete accounts, manage English questions, and control the 19:30 World Boss.</p>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="App.exitTeacherDashboard()">← Back</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('approvals')">✅ Approvals</button>
+          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('students')">👥 Students</button>
+          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('questions')">📚 Question Bank</button>
+          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('boss')">🔥 World Boss & Events</button>
+          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('visuals')">🎨 Custom Backgrounds</button>
+        </div>
+        <div id="teacher-tab-content"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== GLOBAL QUIZ / ACTION MODAL ==================== -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-box" class="modal-box"></div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script src="firebase-config.js"></script>
+  <script src="audio.js"></script>
+  <script src="data.js"></script>
+  <script src="questions.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
