@@ -399,7 +399,7 @@ const ADVENTURE_MAPS = [
   {
     id: 1, name: 'Meadow of Beginnings', grade: 'Grade 6 — Global Success', lvRange: [1, 5],
     bg: 'assets/maps/map1.svg', wildPool: ['normal','grass','water','fire','bug','flying'],
-    baseExp: 45, baseGold: 35, dropChance: 0.25, dropTiers: ['Rare'],
+    baseExp: 28, baseGold: 20, dropChance: 0.25, dropTiers: ['Rare'],
     leaders: [
       { id: 'm1_l1', name: 'Leader Mia',    petId: 'grass',     lv: 3, bstBoost: 1.12 },
       { id: 'm1_l2', name: 'Leader Leo',    petId: 'water',     lv: 4, bstBoost: 1.14 },
@@ -411,7 +411,7 @@ const ADVENTURE_MAPS = [
   {
     id: 2, name: 'Azure Coastline', grade: 'Grade 7 — Global Success', lvRange: [5, 10],
     bg: 'assets/maps/map2.svg', wildPool: ['water','ice','electric','poison','ground','rock'],
-    baseExp: 140, baseGold: 80, dropChance: 0.35, dropTiers: ['Rare','Epic'],
+    baseExp: 85, baseGold: 48, dropChance: 0.35, dropTiers: ['Rare','Epic'],
     leaders: [
       { id: 'm2_l1', name: 'Leader Kai',     petId: 'ice',           lv: 7,  bstBoost: 1.15 },
       { id: 'm2_l2', name: 'Leader Chloe',   petId: 'poison',        lv: 8,  bstBoost: 1.16 },
@@ -423,7 +423,7 @@ const ADVENTURE_MAPS = [
   {
     id: 3, name: 'Crimson Highlands', grade: 'Grade 8 — Global Success', lvRange: [10, 15],
     bg: 'assets/maps/map3.svg', wildPool: ['fire','fighting','psychic','ghost','dark','steel'],
-    baseExp: 480, baseGold: 165, dropChance: 0.45, dropTiers: ['Rare','Epic','Legendary'],
+    baseExp: 280, baseGold: 100, dropChance: 0.45, dropTiers: ['Rare','Epic','Legendary'],
     leaders: [
       { id: 'm3_l1', name: 'Leader Zane',     petId: 'psychic',      lv: 12, bstBoost: 1.18 },
       { id: 'm3_l2', name: 'Leader Luna',     petId: 'ghost',        lv: 13, bstBoost: 1.20 },
@@ -435,7 +435,7 @@ const ADVENTURE_MAPS = [
   {
     id: 4, name: 'Celestial Spire', grade: 'Grade 9 — Global Success', lvRange: [15, 20],
     bg: 'assets/maps/map4.svg', wildPool: ['dragon','fairy','psychic','dark','steel','rock'],
-    baseExp: 1450, baseGold: 320, dropChance: 0.60, dropTiers: ['Epic','Legendary'],
+    baseExp: 850, baseGold: 190, dropChance: 0.60, dropTiers: ['Epic','Legendary'],
     leaders: [
       { id: 'm4_l1', name: 'Grandmaster Theo',  petId: 'dragon',     lv: 17, bstBoost: 1.20 },
       { id: 'm4_l2', name: 'Grandmaster Lyra',  petId: 'fairy',      lv: 18, bstBoost: 1.22 },
