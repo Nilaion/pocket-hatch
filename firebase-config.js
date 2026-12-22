@@ -23,5 +23,4 @@ window.TEACHER_EMAILS = [
   "quocnam.aspk34@gmail.com"
 ];
 
-// Fallback Teacher PIN (useful in Demo Mode or quick classroom demo)
-window.TEACHER_PIN = "210722";
+
