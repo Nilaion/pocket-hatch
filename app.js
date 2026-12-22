@@ -1675,21 +1675,45 @@ const App = (() => {
     }
   }
 
-  function teacherApprove(email, accept) {
+  async function teacherApprove(email, accept) {
     const users = loadAllUsers();
     if (!users[email]) return;
-    if (accept) users[email].approved = true;
-    else delete users[email];
+    if (accept) {
+      users[email].approved = true;
+      if (isFirebaseOnline && db) {
+        try {
+          await db.collection('users').doc(email).update({ approved: true });
+        } catch (e) {
+          console.warn('Lỗi duyệt trên Firebase:', e);
+        }
+      }
+    } else {
+      delete users[email];
+      if (isFirebaseOnline && db) {
+        try {
+          await db.collection('users').doc(email).delete();
+        } catch (e) {
+          console.warn('Lỗi xóa trên Firebase:', e);
+        }
+      }
+    }
     saveAllUsers(users);
     toast(accept ? 'Student Approved!' : 'Registration Rejected & Removed.');
     showTeacherTab('approvals');
   }
 
-  function teacherDeleteUser(email) {
+  async function teacherDeleteUser(email) {
     if (!confirm(`Permanently delete account ${email}?`)) return;
     const users = loadAllUsers();
     delete users[email];
     saveAllUsers(users);
+    if (isFirebaseOnline && db) {
+      try {
+        await db.collection('users').doc(email).delete();
+      } catch (e) {
+        console.warn('Lỗi xóa user trên Firebase:', e);
+      }
+    }
     if (currentUser && currentUser.email === email) currentUser = null;
     toast('Student account deleted.');
     showTeacherTab('students');
