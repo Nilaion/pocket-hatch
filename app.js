@@ -195,7 +195,7 @@ const App = (() => {
             toast(`🔁 ${tr.fromName} gửi lời mời giao dịch vật phẩm!`);
           }
         });
-      }, () => {});
+      }, () => {}); if (typeof pvpInitListener === 'function') pvpInitListener();
   }
 
   // ---------------- INIT ----------------
@@ -1975,7 +1975,275 @@ const App = (() => {
     updateHud();
     toast('Custom backgrounds saved!');
   }
+// ================== REAL-TIME PVP ARENA (FIRESTORE) ==================
+  let pvpRoomUnsub = null;
+  let pvpInviteUnsub = null;
+  let pvpState = { roomId: null, myRole: null, locked: false, resolving: false };
 
+  function pvpInjectStyles() {
+    if (document.getElementById('pvp-auto-style')) return;
+    const style = document.createElement('style');
+    style.id = 'pvp-auto-style';
+    style.textContent = `
+      .pvp-modal-bg { position:fixed; inset:0; background:rgba(15,23,42,.78); display:flex; align-items:center; justify-content:center; z-index:9999; padding:14px; backdrop-filter:blur(3px); }
+      .pvp-card { width:min(420px,100%); background:#1e293b; color:#f8fafc; border:2px solid #38bdf8; border-radius:18px; padding:18px; box-shadow:0 20px 50px rgba(0,0,0,.45); font-family:inherit; }
+      .pvp-arena-bar { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:#cbd5e1; margin-bottom:10px; }
+      .pvp-vs-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+      .pvp-pet-box { background:#0f172a; border:1px solid #334155; border-radius:12px; padding:10px; }
+      .pvp-hp-track { width:100%; height:10px; background:#334155; border-radius:999px; overflow:hidden; margin-top:6px; }
+      .pvp-hp-fill { height:100%; background:linear-gradient(90deg,#22c55e,#4ade80); transition:width .25s ease; }
+      .pvp-hp-fill.low { background:linear-gradient(90deg,#ef4444,#f97316); }
+      .pvp-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+      .pvp-btn { border:none; border-radius:10px; padding:10px 12px; font-weight:700; cursor:pointer; color:#fff; background:#0284c7; }
+      .pvp-btn:disabled { opacity:.45; cursor:not-allowed; }
+      .pvp-btn.green { background:#16a34a; }
+      .pvp-btn.red { background:#dc2626; }
+      .pvp-btn.gray { background:#475569; }
+      .pvp-log { margin-top:10px; padding:8px 10px; border-radius:10px; background:#0f172a; color:#fde047; font-size:13px; min-height:36px; }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function pvpGetActivePetSnapshot() {
+    const p = (currentUser?.pets && currentUser.pets[0]) || { speciesId: 'fire', lv: 1 };
+    const lv = Number(p.lv || 1);
+    const maxHp = 80 + lv * 12;
+    const spName = (p.speciesId || 'Pet').toString();
+    const niceName = spName.charAt(0).toUpperCase() + spName.slice(1);
+    return {
+      speciesId: p.speciesId || 'normal',
+      name: niceName,
+      lv,
+      hp: maxHp,
+      maxHp,
+      atk: 20 + lv * 4,
+      def: 12 + lv * 2,
+      spd: 15 + lv * 2
+    };
+  }
+
+  function pvpInitListener() {
+    pvpInjectStyles();
+    if (!isFirebaseOnline || !db || !currentUser || !auth?.currentUser) return;
+    if (pvpInviteUnsub) { try { pvpInviteUnsub(); } catch (e) {} }
+    pvpInviteUnsub = db.collection('pvp_rooms')
+      .where('guest.email', '==', currentUser.email)
+      .where('status', '==', 'waiting')
+      .onSnapshot(snap => {
+        snap.docChanges().forEach(change => {
+          if (change.type === 'added') {
+            pvpShowInvitePopup(change.doc.data());
+          }
+        });
+      }, () => {});
+  }
+
+  async function pvpChallengeFriend(friend) {
+    pvpInjectStyles();
+    if (!isFirebaseOnline || !db || !auth?.currentUser || !currentUser) {
+      toast('Cần đăng nhập Firebase để đấu PvP real-time!');
+      return;
+    }
+    const targetEmail = friend?.email || '';
+    const targetName = friend?.name || friend?.id || 'Friend';
+    if (!targetEmail) { toast('Không tìm thấy email bạn bè!'); return; }
+
+    const roomRef = db.collection('pvp_rooms').doc();
+    const roomData = {
+      roomId: roomRef.id,
+      status: 'waiting',
+      host: {
+        uid: auth.currentUser.uid,
+        email: currentUser.email,
+        id: currentUser.id || '#PH-0000',
+        name: currentUser.name || 'Trainer',
+        pet: pvpGetActivePetSnapshot(),
+        action: null
+      },
+      guest: {
+        uid: friend.uid || '',
+        email: targetEmail,
+        id: friend.id || '',
+        name: targetName,
+        pet: null,
+        action: null
+      },
+      turn: 1,
+      lastLog: `Đang chờ ${targetName} chấp nhận...`,
+      winnerUid: null,
+      updatedAt: Date.now()
+    };
+    await roomRef.set(roomData);
+    pvpJoinRoom(roomRef.id, 'host');
+  }
+
+  function pvpShowInvitePopup(room) {
+    if (document.getElementById('pvp-invite-modal')) return;
+    const wrap = document.createElement('div');
+    wrap.id = 'pvp-invite-modal';
+    wrap.className = 'pvp-modal-bg';
+    wrap.innerHTML = `
+      <div class="pvp-card" style="text-align:center">
+        <div style="font-size:18px;font-weight:800;margin-bottom:6px">⚔️ Thách đấu PvP Arena!</div>
+        <div style="color:#cbd5e1;font-size:14px;margin-bottom:14px">
+          <strong>${room.host.name}</strong> (${room.host.id}) mời bạn đấu!<br>
+          Pet: <strong>${room.host.pet.name}</strong> (Lv.${room.host.pet.lv})
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center">
+          <button class="pvp-btn green" id="pvp-accept-btn">Chấp nhận</button>
+          <button class="pvp-btn red" id="pvp-decline-btn">Từ chối</button>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+
+    wrap.querySelector('#pvp-accept-btn').onclick = async () => {
+      wrap.remove();
+      await db.collection('pvp_rooms').doc(room.roomId).update({
+        status: 'active',
+        'guest.uid': auth.currentUser.uid,
+        'guest.pet': pvpGetActivePetSnapshot(),
+        lastLog: 'Trận đấu bắt đầu! Chọn hành động!',
+        updatedAt: Date.now()
+      });
+      pvpJoinRoom(room.roomId, 'guest');
+    };
+    wrap.querySelector('#pvp-decline-btn').onclick = async () => {
+      wrap.remove();
+      await db.collection('pvp_rooms').doc(room.roomId).update({
+        status: 'cancelled',
+        lastLog: 'Lời thách đấu đã bị từ chối.',
+        updatedAt: Date.now()
+      });
+    };
+  }
+
+  function pvpJoinRoom(roomId, myRole) {
+    if (pvpRoomUnsub) { try { pvpRoomUnsub(); } catch (e) {} }
+    pvpState = { roomId, myRole, locked: false, resolving: false };
+
+    let modal = document.getElementById('pvp-arena-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'pvp-arena-modal';
+      modal.className = 'pvp-modal-bg';
+      modal.innerHTML = `<div class="pvp-card" id="pvp-arena-content">Đang vào Arena...</div>`;
+      document.body.appendChild(modal);
+    }
+
+    pvpRoomUnsub = db.collection('pvp_rooms').doc(roomId).onSnapshot(async doc => {
+      if (!doc.exists) return pvpCloseArena();
+      const room = doc.data();
+      pvpRenderArena(room, myRole);
+
+      if (myRole === 'host' && room.status === 'active' && room.host.action && room.guest.action && !pvpState.resolving) {
+        pvpState.resolving = true;
+        try { await pvpResolveTurn(roomId, room); } finally { pvpState.resolving = false; }
+      }
+    });
+  }
+
+  function pvpRenderArena(room, myRole) {
+    const box = document.getElementById('pvp-arena-content');
+    if (!box) return;
+    const oppRole = myRole === 'host' ? 'guest' : 'host';
+    const meSide = room[myRole];
+    const oppSide = room[oppRole];
+    pvpState.locked = Boolean(meSide.action);
+    const hpPct = p => p ? Math.max(0, Math.min(100, Math.round((p.hp / p.maxHp) * 100))) : 0;
+
+    if (room.status === 'cancelled') {
+      box.innerHTML = `<div style="text-align:center"><div style="font-size:17px;font-weight:800;margin-bottom:8px">Đã hủy trận</div><div style="color:#cbd5e1;margin-bottom:14px">${room.lastLog || ''}</div><button class="pvp-btn gray" id="pvp-close-btn">Đóng</button></div>`;
+      box.querySelector('#pvp-close-btn').onclick = pvpCloseArena;
+      return;
+    }
+    if (room.status === 'waiting') {
+      box.innerHTML = `<div style="text-align:center"><div style="font-size:17px;font-weight:800;margin-bottom:8px">Đang chờ ${oppSide.name}...</div><button class="pvp-btn red" id="pvp-cancel-btn">Hủy</button></div>`;
+      box.querySelector('#pvp-cancel-btn').onclick = () => pvpLeaveRoom(room);
+      return;
+    }
+    if (room.status === 'finished') {
+      const won = room.winnerUid === meSide.uid;
+      box.innerHTML = `<div style="text-align:center"><div style="font-size:22px;font-weight:900;color:${won ? '#4ade80' : '#f87171'};margin-bottom:6px">${won ? 'CHIẾN THẮNG!' : 'THẤT BẠI'}</div><div style="color:#cbd5e1;font-size:13px;margin-bottom:14px">${room.lastLog || ''}</div><button class="pvp-btn green" id="pvp-close-btn">Quay lại</button></div>`;
+      box.querySelector('#pvp-close-btn').onclick = pvpCloseArena;
+      return;
+    }
+
+    const myPet = meSide.pet, oppPet = oppSide.pet;
+    const myPct = hpPct(myPet), oppPct = hpPct(oppPet);
+    box.innerHTML = `
+      <div class="pvp-arena-bar"><span>Lượt ${room.turn}</span><button class="pvp-btn gray" id="pvp-leave-btn" style="padding:4px 8px;font-size:11px">Rời trận</button></div>
+      <div class="pvp-vs-row">
+        <div class="pvp-pet-box">
+          <div style="font-size:12px;color:#38bdf8;font-weight:700">BẠN • ${meSide.name}</div>
+          <div style="font-weight:800;margin-top:2px">${myPet.name} <span style="font-size:11px;color:#94a3b8">Lv.${myPet.lv}</span></div>
+          <div style="font-size:11px;color:#cbd5e1">${myPet.hp}/${myPet.maxHp} HP</div>
+          <div class="pvp-hp-track"><div class="pvp-hp-fill ${myPct < 30 ? 'low' : ''}" style="width:${myPct}%"></div></div>
+        </div>
+        <div class="pvp-pet-box">
+          <div style="font-size:12px;color:#fb7185;font-weight:700">${oppSide.name}</div>
+          <div style="font-weight:800;margin-top:2px">${oppPet.name} <span style="font-size:11px;color:#94a3b8">Lv.${oppPet.lv}</span></div>
+          <div style="font-size:11px;color:#cbd5e1">${oppPet.hp}/${oppPet.maxHp} HP</div>
+          <div class="pvp-hp-track"><div class="pvp-hp-fill ${oppPct < 30 ? 'low' : ''}" style="width:${oppPct}%"></div></div>
+        </div>
+      </div>
+      <div class="pvp-log">${pvpState.locked ? '⏳ Đang chờ đối thủ chọn...' : (room.lastLog || 'Chọn 1 hành động!')}</div>
+      <div class="pvp-actions" id="pvp-actions-grid">
+        <button class="pvp-btn" data-type="attack" ${pvpState.locked ? 'disabled' : ''}>⚡ Tấn công</button>
+        <button class="pvp-btn green" data-type="potion" ${pvpState.locked ? 'disabled' : ''}>🧪 Hồi +35 HP</button>
+      </div>`;
+    box.querySelector('#pvp-leave-btn').onclick = () => pvpLeaveRoom(room);
+    box.querySelectorAll('#pvp-actions-grid button').forEach(btn => {
+      btn.onclick = () => {
+        if (pvpState.locked) return;
+        pvpState.locked = true;
+        db.collection('pvp_rooms').doc(room.roomId).update({
+          [`${myRole}.action`]: { type: btn.dataset.type },
+          updatedAt: Date.now()
+        });
+      };
+    });
+  }
+
+  async function pvpResolveTurn(roomId, room) {
+    const hPet = { ...room.host.pet }, gPet = { ...room.guest.pet };
+    const order = hPet.spd >= gPet.spd ? ['host', 'guest'] : ['guest', 'host'];
+    const logs = [];
+    for (const side of order) {
+      const atk = side === 'host' ? hPet : gPet;
+      const def = side === 'host' ? gPet : hPet;
+      const act = side === 'host' ? room.host.action : room.guest.action;
+      if (atk.hp <= 0) continue;
+      if (act.type === 'attack') {
+        const dmg = Math.max(8, Math.round(atk.atk * 1.1 - def.def * 0.4 + Math.random() * 10));
+        def.hp = Math.max(0, def.hp - dmg);
+        logs.push(`${atk.name} gây ${dmg} ST`);
+      } else {
+        const heal = Math.min(atk.maxHp - atk.hp, 35);
+        atk.hp += heal;
+        logs.push(`${atk.name} hồi +${heal} HP`);
+      }
+    }
+    let status = 'active', winnerUid = null;
+    if (hPet.hp <= 0) { status = 'finished'; winnerUid = room.guest.uid; }
+    else if (gPet.hp <= 0) { status = 'finished'; winnerUid = room.host.uid; }
+    await db.collection('pvp_rooms').doc(roomId).update({
+      'host.pet': hPet, 'guest.pet': gPet,
+      'host.action': null, 'guest.action': null,
+      turn: room.turn + 1, status, winnerUid,
+      lastLog: logs.join(' • '), updatedAt: Date.now()
+    });
+  }
+
+  async function pvpLeaveRoom(room) {
+    try { await db.collection('pvp_rooms').doc(room.roomId).update({ status: 'cancelled', lastLog: 'Một người chơi đã rời trận.', updatedAt: Date.now() }); } catch (e) {}
+    pvpCloseArena();
+  }
+
+  function pvpCloseArena() {
+    if (pvpRoomUnsub) { try { pvpRoomUnsub(); } catch (e) {} pvpRoomUnsub = null; }
+    pvpState = { roomId: null, myRole: null, locked: false, resolving: false };
+    document.getElementById('pvp-arena-modal')?.remove();
+  }
   window.addEventListener('DOMContentLoaded', init);
 
   return {
@@ -1988,6 +2256,6 @@ const App = (() => {
     buyConsumable, buyRelic, buyOrEquipFrame, startPvPBattle, addFriendById, openTradeModal, confirmTrade,
     openTeacherPinLogin, verifyTeacherPin, exitTeacherDashboard, showTeacherTab,
     openTeacherGiftModal, toggleGiftFields, teacherSendGift, teacherUploadMapQuestions,
-    teacherApprove, teacherDeleteUser, teacherAddQuestion, teacherTriggerBoss, teacherSaveVisuals
+    teacherApprove, teacherDeleteUser, teacherAddQuestion, teacherTriggerBoss, teacherSaveVisuals, pvpInitListener, pvpChallengeFriend
   };
 })();
