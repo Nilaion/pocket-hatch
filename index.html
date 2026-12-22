@@ -2,9 +2,149 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Pocket Hatch: Elemental Friends</title>
   <link rel="stylesheet" href="style.css" />
+  <!-- Responsive & Performance Overrides for Mobile Portrait + PC Map -->
+  <style>
+    /* 1. Battle Mode: Hide personal profile HUD to maximize screen space on mobile & PC */
+    body.in-battle .top-hud,
+    #app-shell:has(#view-battle:not(.hidden)) .top-hud {
+      display: none !important;
+    }
+
+    #app-shell:has(#view-battle:not(.hidden)) .main-wrap {
+      padding-top: 8px !important;
+      padding-bottom: 10px !important;
+    }
+
+    /* 2. Battle Actions Row: 3 compact columns (HP / Switch / Net) */
+    .battle-actions-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .battle-actions-row .btn {
+      padding: 8px 6px;
+      font-size: 0.78rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 3. Mobile Portrait Battle Layout: Show arena + both pets diagonally without scrolling */
+    @media (max-width: 640px) {
+      #view-battle {
+        padding: 10px !important;
+      }
+      #view-battle .panel-header {
+        margin-bottom: 6px !important;
+      }
+      #view-battle .panel-header h2 {
+        font-size: 1rem !important;
+      }
+      #battle-stage.battle-stage {
+        position: relative;
+        height: 36vh;
+        min-height: 220px;
+        max-height: 300px;
+        padding: 8px !important;
+        overflow: hidden;
+      }
+      #battle-stage .battle-combatants {
+        position: relative;
+        width: 100%;
+        height: calc(100% - 44px);
+        display: block !important;
+      }
+      #battle-stage .combatant {
+        position: absolute;
+        width: 48%;
+        max-width: 160px;
+        margin: 0 !important;
+      }
+      /* Enemy top-right */
+      #battle-stage .combatant.enemy-side {
+        top: 0;
+        right: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+      }
+      /* Player bottom-left */
+      #battle-stage .combatant.player-side {
+        bottom: 0;
+        left: 0;
+        display: flex;
+        flex-direction: column-reverse;
+        align-items: flex-start;
+      }
+      #battle-stage .combatant img {
+        width: 88px !important;
+        height: 88px !important;
+        object-fit: contain;
+      }
+      #battle-stage .hp-box {
+        width: 100%;
+        padding: 4px 6px !important;
+        font-size: 0.72rem !important;
+      }
+      #battle-log.battle-log {
+        font-size: 0.75rem !important;
+        padding: 6px 8px !important;
+        line-height: 1.25 !important;
+        max-height: 44px;
+        overflow-y: auto;
+      }
+      #battle-skills.skills-grid {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 6px !important;
+        margin-top: 8px !important;
+      }
+      #battle-skills .btn,
+      #battle-skills .skill-btn {
+        padding: 8px 6px !important;
+        font-size: 0.78rem !important;
+      }
+
+      /* Map layout clearer on portrait mobile */
+      #view-adventure {
+        padding: 10px !important;
+      }
+      #map-canvas .wild-grid {
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)) !important;
+        gap: 8px !important;
+      }
+      #leaders-row.leaders-row {
+        display: grid !important;
+        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)) !important;
+        gap: 8px !important;
+      }
+    }
+
+    /* 4. Reduce PC Map hover/transform lag */
+    #map-canvas,
+    #map-canvas .wild-grid > *,
+    #leaders-row > * {
+      transform: translateZ(0);
+      backface-visibility: hidden;
+    }
+    #map-canvas .wild-grid > *:hover,
+    #leaders-row > *:hover {
+      transform: none !important;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+    }
+
+    /* Disabled turn action visual */
+    .battle-actions-row .btn:disabled,
+    #battle-skills button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+  </style>
   <!-- Firebase Compat SDKs (Only activated when firebase-config.js has real keys) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -127,7 +267,7 @@
       </div>
       <div class="hud-stats">
         <div class="stat-pill">💰 <span id="hud-gold">0</span> Gold</div>
-        <div class="stat-pill" title="5 Stamina per battle. +5 every hour (Max 30).">⚡ <span id="hud-stamina">30/30</span> <span id="hud-stamina-timer" style="font-size:0.75rem;color:var(--muted);"></span></div>
+        <div class="stat-pill" title="5 Stamina per battle. +5 every hour (Max 60).">⚡ <span id="hud-stamina">60/60</span> <span id="hud-stamina-timer" style="font-size:0.75rem;color:var(--muted);"></span></div>
         <div class="stat-pill">🥅 <span id="hud-nets">4</span> Nets</div>
         <div class="stat-pill">🧪 <span id="hud-potions">2</span> Potions</div>
         <button class="btn btn-sm btn-outline" id="btn-mute" onclick="App.toggleMute()">🔊 Sound</button>
@@ -245,10 +385,10 @@
           <div id="battle-log" class="battle-log">Choose a skill and answer the English question within 20 seconds to attack!</div>
         </div>
 
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
-          <button class="btn btn-emerald btn-sm" id="btn-use-potion" onclick="App.useBattlePotion()">🧪 Use HP Potion (+45% HP)</button>
-          <button class="btn btn-primary btn-sm" id="btn-switch-pet" onclick="App.openSwitchPetModal()">🔄 Switch Pet</button>
-          <button class="btn btn-gold btn-sm" id="btn-catch-pet" onclick="App.attemptCatchPet()">🥅 Throw Catch Net</button>
+        <div class="battle-actions-row">
+          <button class="btn btn-emerald btn-sm" id="btn-use-potion" onclick="App.useBattlePotion()">🧪 HP (+45%)</button>
+          <button class="btn btn-primary btn-sm" id="btn-switch-pet" onclick="App.openSwitchPetModal()">🔄 Switch</button>
+          <button class="btn btn-gold btn-sm" id="btn-catch-pet" onclick="App.attemptCatchPet()">🥅 Net</button>
         </div>
         <div id="battle-skills" class="skills-grid"></div>
       </section>
@@ -327,14 +467,14 @@
         <div class="panel-header">
           <div>
             <h2>👩‍🏫 Teacher Management Dashboard</h2>
-            <p style="font-size:0.85rem;color:var(--muted);">Approve student registrations, delete accounts, manage English questions, and control the 19:30 World Boss.</p>
+            <p style="font-size:0.85rem;color:var(--muted);">Approve student registrations, delete accounts, gift pets/items/gold, manage English questions (4 maps), and control the 19:30 World Boss.</p>
           </div>
           <button class="btn btn-sm btn-outline" onclick="App.exitTeacherDashboard()">← Back</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
           <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('approvals')">✅ Approvals</button>
-          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('students')">👥 Students</button>
-          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('questions')">📚 Question Bank</button>
+          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('students')">👥 Students & Gift</button>
+          <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('questions')">📚 Question Bank (4 Maps)</button>
           <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('boss')">🔥 World Boss & Events</button>
           <button class="btn btn-sm btn-primary" onclick="App.showTeacherTab('visuals')">🎨 Custom Backgrounds</button>
         </div>

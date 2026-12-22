@@ -4,49 +4,60 @@
 // ============================================================
 
 const App = (() => {
+  // ---------------- CONFIG & CONSTANTS ----------------
+  const MAX_STAMINA = 60;
+  const TEACHER_EMAIL_FALLBACK = 'quocnam.aspk34@gmail.com';
+
   // ---------------- STATE & PERSISTENCE ----------------
   let isFirebaseOnline = false;
   let db = null, auth = null;
-  let currentUser = null; // Student profile object
+  let currentUser = null;
   let currentEmail = null;
   let selectedGender = 'male';
   let selectedFrameId = 'frame_00';
-  let gachaRoll = null; // { speciesId, natureId }
+  let gachaRoll = null;
   let currentMapId = 1;
   let wildSpawns = [];
-  let battle = null; // Active battle state
+  let battle = null;
   let quizTimer = null;
   let teacherPrevScreen = 'login';
+  let rtUnsub = null; // Realtime Firestore listener
 
   const LS_USERS = 'ph_users_v1';
   const LS_QUESTIONS = 'ph_questions_v1';
   const LS_BOSS = 'ph_boss_v1';
   const LS_VISUALS = 'ph_visuals_v1';
 
-  // Seed 3 friendly demo classmates so PvP, Friends & Trade work right away in Demo Mode
   const SEED_CLASSMATES = [
     {
       email: 'linh.classmate@gmail.com', id: '#PH-1002', name: 'Linh Tran', gender: 'female',
-      frameId: 'frame_03', approved: true, hatched: true, gold: 420, stamina: 30, lastStaminaTs: Date.now(),
+      frameId: 'frame_03', approved: true, hatched: true, gold: 420, stamina: MAX_STAMINA, lastStaminaTs: Date.now(),
       nets: 4, potions: 2, unlockedMap: 2, defeatedLeaders: ['m1_l1','m1_l2'], ownedFrames: ['frame_00','frame_03'],
       bag: ['item_14'], friends: [],
       pets: [{ uid: 'p_seed_1', speciesId: 'water', lv: 6, exp: 40, natureId: 'bold', itemId: 'item_15' }]
     },
     {
       email: 'minh.classmate@gmail.com', id: '#PH-1003', name: 'Minh Le', gender: 'male',
-      frameId: 'frame_01', approved: true, hatched: true, gold: 650, stamina: 30, lastStaminaTs: Date.now(),
+      frameId: 'frame_01', approved: true, hatched: true, gold: 650, stamina: MAX_STAMINA, lastStaminaTs: Date.now(),
       nets: 4, potions: 2, unlockedMap: 3, defeatedLeaders: ['m1_l1','m1_l2','m1_l3','m1_l4','m1_l5'], ownedFrames: ['frame_00','frame_01'],
       bag: ['item_07'], friends: [],
       pets: [{ uid: 'p_seed_2', speciesId: 'electric', lv: 11, exp: 120, natureId: 'jolly', itemId: 'item_03' }]
     },
     {
       email: 'vy.classmate@gmail.com', id: '#PH-1004', name: 'Vy Nguyen', gender: 'female',
-      frameId: 'frame_06', approved: true, hatched: true, gold: 1200, stamina: 30, lastStaminaTs: Date.now(),
+      frameId: 'frame_06', approved: true, hatched: true, gold: 1200, stamina: MAX_STAMINA, lastStaminaTs: Date.now(),
       nets: 5, potions: 3, unlockedMap: 4, defeatedLeaders: [], ownedFrames: ['frame_00','frame_06'],
       bag: ['item_08'], friends: [],
       pets: [{ uid: 'p_seed_3', speciesId: 'dragon', lv: 16, exp: 300, natureId: 'adamant', itemId: 'item_01' }]
     }
   ];
+
+  function isTeacherEmail(email) {
+    if (!email) return false;
+    const e = email.toLowerCase().trim();
+    if (e === TEACHER_EMAIL_FALLBACK) return true;
+    return Array.isArray(window.TEACHER_EMAILS) && window.TEACHER_EMAILS.map(x => x.toLowerCase()).includes(e);
+  }
 
   function loadAllUsers() {
     let raw = localStorage.getItem(LS_USERS);
@@ -147,21 +158,20 @@ const App = (() => {
     return '#PH-' + Math.floor(1000 + Math.random() * 8999);
   }
 
-  // Stamina regeneration: +5 every 60 minutes, max 30
+  // Stamina regeneration: +5 every 60 minutes, max 60
   function regenStamina() {
     if (!currentUser) return;
     const now = Date.now();
     const last = currentUser.lastStaminaTs || now;
     const hoursPassed = Math.floor((now - last) / 3600000);
-    if (hoursPassed > 0 && currentUser.stamina < 30) {
-      currentUser.stamina = Math.min(30, currentUser.stamina + hoursPassed * 5);
+    if (hoursPassed > 0 && currentUser.stamina < MAX_STAMINA) {
+      currentUser.stamina = Math.min(MAX_STAMINA, currentUser.stamina + hoursPassed * 5);
       currentUser.lastStaminaTs = last + hoursPassed * 3600000;
       saveCurrentUser();
     }
-    if (currentUser.stamina >= 30) currentUser.lastStaminaTs = now;
+    if (currentUser.stamina >= MAX_STAMINA) currentUser.lastStaminaTs = now;
   }
 
-  // Check if 19:30 World Boss is live (19:30 - 20:30 local time OR force-enabled by Teacher)
   function isWorldBossLive() {
     const b = loadBossState();
     if (b.defeatedToday) return false;
@@ -171,9 +181,25 @@ const App = (() => {
     return mins >= (19 * 60 + 30) && mins <= (20 * 60 + 30);
   }
 
+  // ---------------- REALTIME LISTENER (PVP & TRADES) ----------------
+  function attachRealtimeListeners() {
+    if (!isFirebaseOnline || !db || !currentUser) return;
+    if (rtUnsub) { try { rtUnsub(); } catch (e) {} }
+    rtUnsub = db.collection('trades')
+      .where('toEmail', '==', currentUser.email)
+      .where('status', '==', 'pending')
+      .onSnapshot(snap => {
+        snap.docChanges().forEach(change => {
+          if (change.type === 'added') {
+            const tr = change.doc.data();
+            toast(`🔁 ${tr.fromName} gửi lời mời giao dịch vật phẩm!`);
+          }
+        });
+      }, () => {});
+  }
+
   // ---------------- INIT ----------------
   function init() {
-    // Try initializing Firebase if real config provided
     try {
       if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey && window.FIREBASE_CONFIG.apiKey !== 'YOUR_API_KEY') {
         firebase.initializeApp(window.FIREBASE_CONFIG);
@@ -186,7 +212,6 @@ const App = (() => {
     const ind = document.getElementById('mode-indicator');
     ind.textContent = isFirebaseOnline ? '🟢 Online Class Mode (Firebase Connected)' : '🟡 Demo / Offline Mode (Ready to Test)';
 
-    // Render starter frames in registration picker
     const fp = document.getElementById('reg-frame-picker');
     fp.innerHTML = AVATAR_FRAMES.slice(0, 4).map(fr => `
       <div class="pick-option ${fr.id==='frame_00'?'selected':''}" id="reg-fr-${fr.id}" onclick="App.selectRegFrame('${fr.id}')">
@@ -196,7 +221,6 @@ const App = (() => {
       </div>
     `).join('');
 
-    // Periodic clock for Stamina & 19:30 Boss Alert
     setInterval(() => {
       if (currentUser && currentUser.hatched) {
         regenStamina();
@@ -207,6 +231,7 @@ const App = (() => {
 
   // ---------------- AUTH & REGISTRATION ----------------
   async function loginWithGoogle() {
+    SoundFX.unlock();
     SoundFX.click();
     if (!isFirebaseOnline) {
       toast('Firebase keys not configured yet — logging in with Demo Student Gmail below!');
@@ -222,6 +247,7 @@ const App = (() => {
   }
 
   async function loginDemoStudent() {
+    SoundFX.unlock();
     SoundFX.click();
     const email = (document.getElementById('demo-email-input').value || '').trim().toLowerCase();
     if (!email || !email.includes('@')) return toast('Please enter a valid Gmail address.');
@@ -229,17 +255,17 @@ const App = (() => {
   }
 
   async function handleSignedInEmail(email, defaultName) {
-    currentEmail = email;
-    if (window.TEACHER_EMAILS && window.TEACHER_EMAILS.includes(email)) {
+    currentEmail = email.toLowerCase().trim();
+    if (isTeacherEmail(currentEmail)) {
       teacherPrevScreen = 'login';
       showScreen('app-shell');
       switchView('teacher');
       showTeacherTab('approvals');
       return;
     }
-    const existing = await fetchUser(email);
+    const existing = await fetchUser(currentEmail);
     if (!existing) {
-      document.getElementById('reg-name').value = defaultName || email.split('@')[0];
+      document.getElementById('reg-name').value = defaultName || currentEmail.split('@')[0];
       showScreen('screen-register');
       return;
     }
@@ -257,6 +283,7 @@ const App = (() => {
       showScreen('app-shell');
       updateHud();
       switchView('room');
+      attachRealtimeListeners();
       if (isWorldBossLive()) SoundFX.bossAlert();
     }
   }
@@ -280,7 +307,7 @@ const App = (() => {
     SoundFX.click();
     const name = document.getElementById('reg-name').value.trim();
     if (!name) return toast('Please enter your Trainer Name!');
-    const needsApproval = selectedFrameId !== 'frame_00'; // Rare+ frame requires teacher approval!
+    const needsApproval = selectedFrameId !== 'frame_00';
     currentUser = {
       email: currentEmail,
       id: generateTrainerId(),
@@ -291,7 +318,7 @@ const App = (() => {
       approved: !needsApproval,
       hatched: false,
       gold: 150,
-      stamina: 30,
+      stamina: MAX_STAMINA,
       lastStaminaTs: Date.now(),
       nets: 4,
       potions: 2,
@@ -327,6 +354,7 @@ const App = (() => {
 
   function logout() {
     SoundFX.stopLowHp();
+    if (rtUnsub) { try { rtUnsub(); } catch (e) {} rtUnsub = null; }
     currentUser = null;
     currentEmail = null;
     showScreen('screen-login');
@@ -467,6 +495,7 @@ const App = (() => {
     showScreen('app-shell');
     updateHud();
     switchView('room');
+    attachRealtimeListeners();
   }
 
   // ---------------- HUD & NAVIGATION ----------------
@@ -487,19 +516,17 @@ const App = (() => {
     else frEl.classList.add('hidden');
 
     document.getElementById('hud-gold').textContent = currentUser.gold;
-    document.getElementById('hud-stamina').textContent = `${currentUser.stamina}/30`;
+    document.getElementById('hud-stamina').textContent = `${currentUser.stamina}/${MAX_STAMINA}`;
     document.getElementById('hud-nets').textContent = currentUser.nets;
     document.getElementById('hud-potions').textContent = currentUser.potions;
     document.getElementById('hud-map-unlock').textContent = `Map ${currentUser.unlockedMap} Unlocked • Grade ${5 + currentUser.unlockedMap}`;
     document.getElementById('dock-pet-count').textContent = currentUser.pets.length;
     document.getElementById('dock-bag-count').textContent = currentUser.bag.length;
 
-    // World Boss Banner
     const live = isWorldBossLive();
     document.getElementById('world-boss-banner').classList.toggle('hidden', !live);
     document.getElementById('room-boss-clock').textContent = live ? '🔥 WORLD BOSS LIVE NOW!' : '🕒 World Boss: 19:30 Daily';
 
-    // Room background & active pet
     const visuals = loadVisuals();
     const roomBg = currentUser.gender === 'female'
       ? (visuals.femaleRoom || 'assets/rooms/female_room.jpg')
@@ -519,6 +546,7 @@ const App = (() => {
   function switchView(view) {
     SoundFX.click();
     if (view !== 'battle') SoundFX.stopLowHp();
+    document.body.classList.toggle('in-battle', view === 'battle');
     ['room','adventure','battle','pets','bag','shop','pvp','friends','teacher'].forEach(v => {
       document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
     });
@@ -556,7 +584,6 @@ const App = (() => {
     if (!wildSpawns.length || wildSpawns[0].mapId !== map.id) spawnWildPets(map);
     renderWildGrid();
 
-    // Render 5 Leaders
     const beatenCount = map.leaders.filter(l => currentUser.defeatedLeaders.includes(l.id)).length;
     document.getElementById('leader-progress').textContent = `${beatenCount}/5`;
     document.getElementById('leaders-row').innerHTML = map.leaders.map((l, idx) => {
@@ -616,7 +643,7 @@ const App = (() => {
     }).join('');
   }
 
-  // ---------------- BATTLE ENGINE (WILD, LEADER, PVP, WORLD BOSS) ----------------
+  // ---------------- BATTLE ENGINE (1 TURN = 1 ACTION) ----------------
   function consumeStaminaOrWarn() {
     regenStamina();
     if (currentUser.stamina < 5) {
@@ -638,7 +665,7 @@ const App = (() => {
     const enemyCurHp = config.overrideEnemyCurHp !== undefined ? config.overrideEnemyCurHp : enemyMaxHp;
 
     battle = {
-      mode: config.mode, // 'wild' | 'leader' | 'pvp_rta' | 'pvp_async' | 'boss'
+      mode: config.mode,
       title: config.title,
       mapId: config.mapId || currentMapId,
       leaderId: config.leaderId || null,
@@ -671,7 +698,7 @@ const App = (() => {
     document.getElementById('battle-title').textContent = config.title;
     document.getElementById('btn-catch-pet').classList.toggle('hidden', config.mode !== 'wild' && !config.isGodLeader);
     switchView('battle');
-    renderBattleUI('Choose a skill and answer the English question within 20 seconds!');
+    renderBattleUI('Choose 1 action (Skill, HP Potion, or Net) for this turn!');
   }
 
   function startWildBattle(wildIdx) {
@@ -693,7 +720,7 @@ const App = (() => {
     const l = map.leaders.find(x => x.id === leaderId);
     initBattle({
       mode: 'leader',
-      title: `👑 ${l.name} — ${l.isGodLeader ? 'GOD LEADER CHALLENGE' : 'Map Leader'}`,
+      title: `👑 ${l.name} — ${l.isGodLeader ? 'GOD LEADER' : 'Map Leader'}`,
       mapId,
       leaderId,
       isGodLeader: !!l.isGodLeader,
@@ -749,17 +776,21 @@ const App = (() => {
     document.getElementById('b-e-hptext').textContent = `${e.hp}/${e.maxHp} HP` + (e.shield > 0 ? ` (+${e.shield} 🛡️)` : '');
     document.getElementById('b-e-status').textContent = e.status ? e.status.toUpperCase() : '';
 
-    // Type matchup badge
     const mult = getTypeMultiplier(pSp.type, eSp.type);
     const hint = document.getElementById('battle-type-hint');
-    hint.textContent = mult >= 1.5 ? `Super Effective (×${mult})` : mult === 0 ? 'Immune (×0.0)' : mult < 1 ? `Resisted (×${mult})` : `Neutral (×1.0)`;
+    hint.textContent = mult >= 1.5 ? `×${mult} Super` : mult === 0 ? 'Immune' : mult < 1 ? `×${mult} Weak` : `×1.0`;
     hint.className = 'badge ' + (mult >= 1.5 ? 'rarity-Legendary' : mult < 1 ? 'rarity-Common' : 'rarity-Rare');
 
     if (logMsg) document.getElementById('battle-log').textContent = logMsg;
-    document.getElementById('btn-use-potion').textContent = `🧪 HP Potion (${currentUser.potions})`;
-    document.getElementById('btn-catch-pet').textContent = `🥅 Catch Net (${currentUser.nets})`;
+    const potBtn = document.getElementById('btn-use-potion');
+    const swBtn = document.getElementById('btn-switch-pet');
+    const netBtn = document.getElementById('btn-catch-pet');
+    potBtn.textContent = `🧪 HP (${currentUser.potions})`;
+    netBtn.textContent = `🥅 Net (${currentUser.nets})`;
+    potBtn.disabled = battle.locked;
+    swBtn.disabled = battle.locked;
+    netBtn.disabled = battle.locked;
 
-    // Render available skills (unlocks at Lv.1, 5, 10, 15, 20)
     document.getElementById('battle-skills').innerHTML = pSp.skills.map((sk, idx) => {
       const unlocked = p.pet.lv >= sk.lv;
       return `
@@ -768,7 +799,7 @@ const App = (() => {
             <strong>${sk.name}</strong>
             <span class="badge ${unlocked?'rarity-Rare':'rarity-Common'}">${unlocked ? (sk.kind==='ulti'?'ULTI':sk.kind.toUpperCase()) : 'Lv.'+sk.lv}</span>
           </div>
-          <div style="font-size:0.76rem;color:var(--muted);margin-top:4px;">${sk.desc}</div>
+          <div style="font-size:0.72rem;color:var(--muted);margin-top:3px;">${sk.desc}</div>
         </button>
       `;
     }).join('');
@@ -784,10 +815,37 @@ const App = (() => {
     if (!battle || battle.locked) return;
     SoundFX.click();
     battle.locked = true;
+    renderBattleUI();
     const p = battle.playerTeam[battle.pIdx];
     const sk = PET_SPECIES[p.pet.speciesId].skills[skillIdx];
     const q = getQuestionForBattle();
+    const qType = q.type || (q.opts ? 'mcq' : (q.words ? 'drag_drop' : 'quick_type'));
     let timeLeft = 20;
+
+    let bodyHtml = '';
+    if (qType === 'mcq') {
+      bodyHtml = `<div class="quiz-opts">
+        ${q.opts.map((o, i) => `<button class="quiz-opt" id="bq-opt-${i}">${String.fromCharCode(65+i)}. ${o}</button>`).join('')}
+      </div>`;
+    } else if (qType === 'gap_fill' || qType === 'quick_type') {
+      bodyHtml = `
+        ${q.hint ? `<div style="font-size:0.8rem;color:var(--gold-light);margin-bottom:6px;">Hint: ${q.hint}</div>` : ''}
+        <input id="bq-text-in" class="form-control" placeholder="Type your answer..." autocomplete="off" />
+        <button id="bq-submit-btn" class="btn btn-emerald" style="width:100%;margin-top:10px;">Submit Answer</button>
+      `;
+    } else if (qType === 'drag_drop') {
+      const shuffled = [...q.words].sort(() => Math.random() - 0.5);
+      bodyHtml = `
+        <div id="bq-dd-answer" style="min-height:42px;padding:8px;border:2px dashed var(--cyan);border-radius:10px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px;"></div>
+        <div id="bq-dd-bank" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          ${shuffled.map((w, i) => `<button class="btn btn-sm btn-outline bq-word-chip" data-w="${w}" id="bq-w-${i}">${w}</button>`).join('')}
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="bq-dd-clear" class="btn btn-sm btn-rose" style="flex:1;">Clear</button>
+          <button id="bq-submit-btn" class="btn btn-sm btn-emerald" style="flex:2;">Check Answer</button>
+        </div>
+      `;
+    }
 
     showModal(`
       <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -795,16 +853,49 @@ const App = (() => {
         <span class="badge rarity-Legendary" id="bq-timer">⏱ 20s</span>
       </div>
       <div class="timer-track"><div class="timer-fill" id="bq-bar" style="width:100%;"></div></div>
-      <div style="font-size:0.78rem;color:var(--cyan);margin-bottom:4px;">${q.tag || 'English Quiz'} — Answer correctly to unleash skill!</div>
-      <div style="font-size:1.05rem;font-weight:700;margin-bottom:8px;">${q.q}</div>
-      <div class="quiz-opts">
-        ${q.opts.map((o, i) => `<button class="quiz-opt" id="bq-opt-${i}">${String.fromCharCode(65+i)}. ${o}</button>`).join('')}
-      </div>
+      <div style="font-size:0.78rem;color:var(--cyan);margin-bottom:4px;">${q.tag || qType.toUpperCase()} — Answer correctly to unleash skill!</div>
+      <div style="font-size:1.05rem;font-weight:700;margin-bottom:10px;">${q.q}</div>
+      ${bodyHtml}
     `);
 
-    q.opts.forEach((_, i) => {
-      document.getElementById(`bq-opt-${i}`).onclick = () => resolveQuizAnswer(i === q.a, i, q.a, sk);
-    });
+    if (qType === 'mcq') {
+      q.opts.forEach((_, i) => {
+        document.getElementById(`bq-opt-${i}`).onclick = () => resolveQuizAnswer(i === q.a, i, q.a, sk);
+      });
+    } else if (qType === 'gap_fill' || qType === 'quick_type') {
+      const input = document.getElementById('bq-text-in');
+      const submitFn = () => {
+        const val = (input.value || '').trim().toLowerCase();
+        const ans = String(q.answer || '').trim().toLowerCase();
+        resolveQuizAnswer(val === ans, -1, -1, sk);
+      };
+      document.getElementById('bq-submit-btn').onclick = submitFn;
+      input.onkeydown = e => { if (e.key === 'Enter') submitFn(); };
+      setTimeout(() => input.focus(), 100);
+    } else if (qType === 'drag_drop') {
+      let pickedWords = [];
+      const ansBox = document.getElementById('bq-dd-answer');
+      const renderPicked = () => {
+        ansBox.innerHTML = pickedWords.map(w => `<span class="badge rarity-Rare">${w}</span>`).join('');
+      };
+      document.querySelectorAll('.bq-word-chip').forEach(btn => {
+        btn.onclick = () => {
+          pickedWords.push(btn.dataset.w);
+          btn.disabled = true;
+          renderPicked();
+        };
+      });
+      document.getElementById('bq-dd-clear').onclick = () => {
+        pickedWords = [];
+        document.querySelectorAll('.bq-word-chip').forEach(btn => btn.disabled = false);
+        renderPicked();
+      };
+      document.getElementById('bq-submit-btn').onclick = () => {
+        const built = pickedWords.join(' ').trim().toLowerCase();
+        const target = String(q.answer || '').trim().toLowerCase();
+        resolveQuizAnswer(built === target, -1, -1, sk);
+      };
+    }
 
     if (quizTimer) clearInterval(quizTimer);
     quizTimer = setInterval(() => {
@@ -815,15 +906,17 @@ const App = (() => {
       if (bEl) bEl.style.width = `${(timeLeft/20)*100}%`;
       if (timeLeft <= 0) {
         clearInterval(quizTimer); quizTimer = null;
-        resolveQuizAnswer(false, -1, q.a, sk, true);
+        resolveQuizAnswer(false, -1, q.a !== undefined ? q.a : -1, sk, true);
       }
     }, 1000);
   }
 
   function resolveQuizAnswer(isCorrect, picked, correctIdx, sk, timedOut = false) {
     if (quizTimer) { clearInterval(quizTimer); quizTimer = null; }
-    const cBtn = document.getElementById(`bq-opt-${correctIdx}`);
-    if (cBtn) cBtn.classList.add('correct');
+    if (correctIdx >= 0) {
+      const cBtn = document.getElementById(`bq-opt-${correctIdx}`);
+      if (cBtn) cBtn.classList.add('correct');
+    }
     if (!isCorrect && picked >= 0) {
       const wBtn = document.getElementById(`bq-opt-${picked}`);
       if (wBtn) wBtn.classList.add('wrong');
@@ -850,14 +943,12 @@ const App = (() => {
 
     let base = atk * mult + (sk.defScale ? attacker.stats.def * sk.defScale : 0);
     let typeMult = getTypeMultiplier(aSp.type, dSp.type);
-    // Held Item elemental bonuses
     if (attacker.pet.itemId === 'item_14' && (aSp.type === 'fire' || aSp.type === 'fire_god')) base *= 1.20;
     if (attacker.pet.itemId === 'item_15' && (aSp.type === 'water' || aSp.type === 'water_god')) base *= 1.20;
     if (attacker.pet.itemId === 'item_16' && (aSp.type === 'grass' || aSp.type === 'wood')) base *= 1.15;
     if (attacker.pet.itemId === 'item_17' && aSp.type === 'electric') base *= 1.20;
     if (attacker.pet.itemId === 'item_18') base *= 1.10;
 
-    // SPD difference Crit bonus
     const spdDiff = Math.max(0, attacker.stats.spd - defender.stats.spd);
     const critChance = (attacker.stats.critRate || 0.08) + Math.min(0.15, (spdDiff / 10) * 0.015) + (sk.bonusCrit || 0);
     const isCrit = Math.random() < critChance;
@@ -875,13 +966,11 @@ const App = (() => {
       rem -= absorbed;
     }
     target.hp = Math.max(0, target.hp - rem);
-    // Focus Sash (item_10)
     if (target.hp === 0 && target.pet.itemId === 'item_10' && !target.sashUsed) {
       target.sashUsed = true;
       target.hp = 1;
       toast('🔥 Focus Sash activated! Survived with 1 HP!');
     }
-    // Phoenix Feather (item_06)
     if (target.hp === 0 && target.pet.itemId === 'item_06' && !target.revived) {
       target.revived = true;
       target.hp = Math.round(target.maxHp * 0.35);
@@ -917,7 +1006,6 @@ const App = (() => {
       eImg.classList.add('hit-shake');
       setTimeout(() => eImg.classList.remove('hit-shake'), 360);
 
-      // Lifesteal (skill or Vampire Fang item_08)
       const lsPct = (sk.lifesteal || 0) + (p.pet.itemId === 'item_08' ? 0.15 : 0);
       if (lsPct > 0 && dmg > 0) {
         const heal = Math.round(dmg * lsPct);
@@ -932,7 +1020,6 @@ const App = (() => {
       if (typeMult >= 1.5) msg += ' Super Effective!';
       if (typeMult === 0) msg += ' Immune (0 DMG)!';
 
-      // World Boss real-time HP sync
       if (battle.mode === 'boss') {
         battle.damageDealtToBoss += dmg;
         const bState = loadBossState();
@@ -946,7 +1033,6 @@ const App = (() => {
       }
     }
 
-    // End-of-turn Nature Leaf regen (item_16)
     if (p.pet.itemId === 'item_16' && p.hp > 0) {
       p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.06));
     }
@@ -965,7 +1051,6 @@ const App = (() => {
     const e = battle.enemy;
     const eSp = PET_SPECIES[e.pet.speciesId];
 
-    // Check Freeze/Stun on enemy
     if (e.status === 'freeze' || e.status === 'stun') {
       const stName = e.status.toUpperCase();
       e.status = null;
@@ -975,12 +1060,10 @@ const App = (() => {
       return;
     }
 
-    // Enemy picks unlocked attacking skill
     const avail = eSp.skills.filter(s => e.pet.lv >= s.lv && s.kind !== 'buff' && s.kind !== 'heal');
     const eSk = randChoice(avail.length ? avail : [eSp.skills[0]]);
     const { dmg, typeMult } = calcDamage(e, p, eSk);
 
-    // Dodge check
     if (Math.random() < (p.stats.dodge || 0.04)) {
       battle.locked = false;
       battle.turn++;
@@ -994,7 +1077,6 @@ const App = (() => {
     pImg.classList.add('hit-shake');
     setTimeout(() => pImg.classList.remove('hit-shake'), 360);
 
-    // Thorn Armor reflect (item_11)
     if (p.pet.itemId === 'item_11' && dmg > 0) {
       applyDamage(e, Math.round(dmg * 0.15));
     }
@@ -1019,18 +1101,21 @@ const App = (() => {
     renderBattleUI(msg);
   }
 
+  // 1 TURN = 1 ACTION: Using HP Potion consumes the turn & triggers enemy attack!
   function useBattlePotion() {
     if (!battle || battle.locked) return;
     if (currentUser.potions <= 0) return toast('No HP Potions left! Buy more in the Shop.');
     const p = battle.playerTeam[battle.pIdx];
     if (p.hp >= p.maxHp) return toast('HP is already full!');
+    battle.locked = true;
     currentUser.potions--;
     const heal = Math.round(p.maxHp * 0.45);
     p.hp = Math.min(p.maxHp, p.hp + heal);
     SoundFX.heal();
     saveCurrentUser();
     updateHud();
-    renderBattleUI(`🧪 Used HP Potion! Restored +${heal} HP!`);
+    renderBattleUI(`🧪 Used HP Potion (+${heal} HP)! Enemy's turn...`);
+    setTimeout(executeEnemyTurn, 900);
   }
 
   function openSwitchPetModal(forced = false) {
@@ -1062,18 +1147,20 @@ const App = (() => {
     renderBattleUI(`🔄 Switched active pet! Ready for action!`);
   }
 
+  // 1 TURN = 1 ACTION: Throwing Net consumes the turn!
   function attemptCatchPet() {
     if (!battle || battle.locked) return;
     if (currentUser.nets <= 0) return toast('No Catching Nets left! Buy more in Shop.');
     if (currentUser.pets.length >= 5) return toast('Your Pet Team is full (Max 5 Pets)! Release one first.');
 
+    battle.locked = true;
     currentUser.nets--;
     saveCurrentUser();
     updateHud();
 
     const e = battle.enemy;
     const eSp = PET_SPECIES[e.pet.speciesId];
-    const hpRatio = e.hp / e.maxHp; // Lower HP = higher catch rate
+    const hpRatio = e.hp / e.maxHp;
     let baseRate = eSp.tier === 'Mythic' ? 0.08 : (eSp.tier === 'God' ? 0.14 : 0.72);
     const catchChance = Math.min(0.95, baseRate * (1.25 - hpRatio * 0.85));
 
@@ -1099,8 +1186,7 @@ const App = (() => {
       `);
     } else {
       SoundFX.wrongAnswer();
-      battle.locked = true;
-      renderBattleUI(`🥅 Oh no! ${eSp.baseName} broke free! Lower its HP for a higher catch rate!`);
+      renderBattleUI(`🥅 Oh no! ${eSp.baseName} broke free! Enemy's turn...`);
       setTimeout(executeEnemyTurn, 900);
     }
   }
@@ -1111,13 +1197,14 @@ const App = (() => {
     const lastHitPet = currentUser.pets[battle.pIdx];
     const sp = PET_SPECIES[lastHitPet.speciesId];
 
-    let expGain = map.baseExp;
-    let goldGain = map.baseGold;
+    // Reduced EXP & Gold rewards (balanced progression)
+    let expGain = Math.round(map.baseExp * 0.65);
+    let goldGain = Math.round(map.baseGold * 0.65);
     let extraNote = '';
 
     if (battle.mode === 'leader') {
-      expGain = Math.round(map.baseExp * (battle.isGodLeader ? 3.2 : 1.9));
-      goldGain = Math.round(map.baseGold * (battle.isGodLeader ? 3.5 : 2.0));
+      expGain = Math.round(map.baseExp * (battle.isGodLeader ? 2.0 : 1.25));
+      goldGain = Math.round(map.baseGold * (battle.isGodLeader ? 2.2 : 1.3));
       if (battle.leaderId && !currentUser.defeatedLeaders.includes(battle.leaderId)) {
         currentUser.defeatedLeaders.push(battle.leaderId);
         const beatenAll = map.leaders.every(l => currentUser.defeatedLeaders.includes(l.id));
@@ -1127,15 +1214,14 @@ const App = (() => {
         }
       }
     } else if (battle.mode === 'boss') {
-      expGain = Math.max(200, Math.round(battle.damageDealtToBoss * 0.6));
-      goldGain = 500;
+      expGain = Math.max(120, Math.round(battle.damageDealtToBoss * 0.35));
+      goldGain = 300;
       extraNote = ' 🏆 LAST HIT BONUS! Legendary loot drop chance activated!';
     } else if (battle.mode === 'pvp_rta' || battle.mode === 'pvp_async') {
-      expGain = 120;
-      goldGain = 100;
+      expGain = 70;
+      goldGain = 60;
     }
 
-    // Apply EXP to Last-Hit Pet & check Level Up / Evolution at Lv.15
     const oldLv = lastHitPet.lv;
     lastHitPet.exp += expGain;
     while (lastHitPet.lv < 20 && lastHitPet.exp >= expNeededForLevel(lastHitPet.lv)) {
@@ -1145,9 +1231,8 @@ const App = (() => {
     const evolvedNow = oldLv < 15 && lastHitPet.lv >= 15;
     currentUser.gold += goldGain;
 
-    // Item drop roll
     let droppedItem = null;
-    const dropRate = battle.mode === 'leader' ? 0.75 : (battle.mode === 'boss' ? 0.90 : map.dropChance);
+    const dropRate = battle.mode === 'leader' ? 0.70 : (battle.mode === 'boss' ? 0.90 : map.dropChance);
     if (Math.random() < dropRate && currentUser.bag.length < 9) {
       const allowed = HELD_ITEMS.filter(it => map.dropTiers.includes(it.rarity) || battle.mode === 'boss');
       droppedItem = randChoice(allowed.length ? allowed : HELD_ITEMS);
@@ -1179,7 +1264,7 @@ const App = (() => {
     SoundFX.wrongAnswer();
     let bossNote = '';
     if (battle && battle.mode === 'boss' && battle.damageDealtToBoss > 0) {
-      const dmgExp = Math.round(battle.damageDealtToBoss * 0.4);
+      const dmgExp = Math.round(battle.damageDealtToBoss * 0.25);
       const ap = getActivePet();
       ap.exp += dmgExp;
       saveCurrentUser();
@@ -1338,7 +1423,6 @@ const App = (() => {
       </div>
     `).join('');
 
-    // Rotating 6 Rare/Epic Relics
     const relics = HELD_ITEMS.filter(i => i.rarity === 'Rare' || i.rarity === 'Epic').slice(0, 6);
     document.getElementById('shop-relics').innerHTML = relics.map(it => `
       <div class="pet-card">
@@ -1371,7 +1455,7 @@ const App = (() => {
     currentUser.gold -= price;
     if (id === 'potion') currentUser.potions++;
     if (id === 'net') currentUser.nets++;
-    if (id === 'stamina') currentUser.stamina = Math.min(30, currentUser.stamina + 15);
+    if (id === 'stamina') currentUser.stamina = Math.min(MAX_STAMINA, currentUser.stamina + 15);
     SoundFX.itemDrop();
     saveCurrentUser(); updateHud();
     toast('Purchase successful!');
@@ -1406,7 +1490,7 @@ const App = (() => {
     }
   }
 
-  // ---------------- PVP ARENA (RTA & OFFLINE ASYNC) ----------------
+  // ---------------- PVP ARENA ----------------
   function renderPvP() {
     const users = Object.values(loadAllUsers()).filter(u => u.email !== currentUser.email && u.hatched && u.pets && u.pets.length);
     document.getElementById('pvp-opponents').innerHTML = users.map(u => {
@@ -1440,7 +1524,7 @@ const App = (() => {
     });
   }
 
-  // ---------------- FRIENDS & ITEM TRADE ----------------
+  // ---------------- FRIENDS & REALTIME TRADE ----------------
   function renderFriends() {
     const users = loadAllUsers();
     const list = (currentUser.friends || []).map(fid => Object.values(users).find(u => u.id === fid)).filter(Boolean);
@@ -1461,14 +1545,13 @@ const App = (() => {
     `).join('');
   }
 
- async function addFriendById() {
+  async function addFriendById() {
     const code = document.getElementById('friend-id-input').value.trim().toUpperCase();
     if (!code) return toast('Please enter a Trainer ID!');
 
     let usersMap = loadAllUsers();
     let target = Object.values(usersMap).find(u => u.id === code && u.email !== currentUser.email);
 
-    // Nếu chưa có trong máy cục bộ thì kéo trực tiếp từ Firebase về tìm
     if (!target && isFirebaseOnline && db) {
       toast('Searching classmate...');
       try {
@@ -1500,7 +1583,7 @@ const App = (() => {
     const users = loadAllUsers();
     const friend = users[friendEmail];
     if (!currentUser.bag.length) return toast('Your Bag is empty — nothing to trade!');
-    if (!friend.bag || !friend.bag.length) return toast(`${friend.name} has no items in their Bag to trade!`);
+    if (!friend || !friend.bag || !friend.bag.length) return toast(`${friend ? friend.name : 'Classmate'} has no items in their Bag to trade!`);
     showModal(`
       <h3>🔁 Trade Items with ${friend.name}</h3>
       <p class="subtitle">Select 1 item from your Bag to swap for ${friend.name}'s item.</p>
@@ -1523,7 +1606,7 @@ const App = (() => {
     `);
   }
 
-  function confirmTrade(friendEmail) {
+  async function confirmTrade(friendEmail) {
     const users = loadAllUsers();
     const friend = users[friendEmail];
     const myI = parseInt(document.getElementById('trade-my-idx').value, 10);
@@ -1535,22 +1618,32 @@ const App = (() => {
     users[currentUser.email] = currentUser;
     users[friendEmail] = friend;
     saveAllUsers(users);
+    if (isFirebaseOnline && db) {
+      try {
+        await db.collection('users').doc(currentUser.email).set(currentUser);
+        await db.collection('users').doc(friendEmail).set(friend);
+        await db.collection('trades').add({
+          fromEmail: currentUser.email, fromName: currentUser.name,
+          toEmail: friendEmail, myItem, frItem, status: 'completed', ts: Date.now()
+        });
+      } catch (e) { console.warn(e); }
+    }
     SoundFX.itemDrop();
     closeModal();
     updateHud();
     toast(`Trade complete! Received ${HELD_ITEMS.find(x=>x.id===frItem).name}!`);
   }
 
-  // ---------------- TEACHER DASHBOARD ----------------
+  // ---------------- TEACHER DASHBOARD (GMAIL-ONLY AUTH) ----------------
   function openTeacherPinLogin() {
     SoundFX.click();
-    if (currentUser && currentUser.email === 'quocnam.aspk34@gmail.com') {
+    if (isTeacherEmail(currentEmail)) {
       teacherPrevScreen = currentUser ? 'app' : 'login';
       showScreen('app-shell');
       switchView('teacher');
       showTeacherTab('approvals');
     } else {
-      toast('Only Teacher account can access this dashboard!');
+      toast('Chỉ Gmail giáo viên (quocnam.aspk34@gmail.com) mới có quyền vào Teacher Dashboard!');
     }
   }
 
@@ -1563,7 +1656,7 @@ const App = (() => {
     else showScreen('screen-login');
   }
 
- async function showTeacherTab(tab) {
+  async function showTeacherTab(tab) {
     const box = document.getElementById('teacher-tab-content');
     let usersMap = loadAllUsers();
     if (isFirebaseOnline && db) {
@@ -1609,7 +1702,7 @@ const App = (() => {
     if (tab === 'students') {
       box.innerHTML = `
         <table class="data-table">
-          <thead><tr><th>Trainer ID</th><th>Name & Gmail</th><th>Map</th><th>Pets</th><th>Gold</th><th>Action</th></tr></thead>
+          <thead><tr><th>Trainer ID</th><th>Name & Gmail</th><th>Map</th><th>Pets</th><th>Gold</th><th>Actions</th></tr></thead>
           <tbody>
             ${users.map(u => `
               <tr>
@@ -1618,7 +1711,10 @@ const App = (() => {
                 <td>Map ${u.unlockedMap}</td>
                 <td>${(u.pets||[]).length}/5</td>
                 <td>${u.gold}g</td>
-                <td><button class="btn btn-sm btn-rose" onclick="App.teacherDeleteUser('${u.email}')">🗑️ Delete</button></td>
+                <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="btn btn-sm btn-gold" onclick="App.openTeacherGiftModal('${u.email}')">🎁 Gift</button>
+                  <button class="btn btn-sm btn-rose" onclick="App.teacherDeleteUser('${u.email}')">🗑️ Delete</button>
+                </td>
               </tr>
             `).join('')}
           </tbody>
@@ -1629,6 +1725,12 @@ const App = (() => {
     if (tab === 'questions') {
       const bank = loadQuestions();
       box.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:14px;">
+          <label class="btn btn-sm btn-gold" style="text-align:center;cursor:pointer;">📤 Up Map 1 (G6)<input type="file" accept=".json" hidden onchange="App.teacherUploadMapQuestions(1, this)"/></label>
+          <label class="btn btn-sm btn-gold" style="text-align:center;cursor:pointer;">📤 Up Map 2 (G7)<input type="file" accept=".json" hidden onchange="App.teacherUploadMapQuestions(2, this)"/></label>
+          <label class="btn btn-sm btn-gold" style="text-align:center;cursor:pointer;">📤 Up Map 3 (G8)<input type="file" accept=".json" hidden onchange="App.teacherUploadMapQuestions(3, this)"/></label>
+          <label class="btn btn-sm btn-gold" style="text-align:center;cursor:pointer;">📤 Up Map 4 (G9)<input type="file" accept=".json" hidden onchange="App.teacherUploadMapQuestions(4, this)"/></label>
+        </div>
         <div class="form-group">
           <label>Target Category</label>
           <select id="tq-cat" class="form-control">
@@ -1640,7 +1742,7 @@ const App = (() => {
             <option value="map3_leader">Map 3 Leader (Grade 8 Hard)</option>
             <option value="map4_wild">Map 4 Wild (Grade 9)</option>
             <option value="map4_leader">Map 4 Leader (Grade 9 Hard)</option>
-            <option value="god_extreme">God Leaders & 19:30 World Boss (Extreme)</option>
+            <option value="god_extreme">God Leaders & 19:30 World Boss</option>
             <option value="reroll_easy">Egg Re-roll Easy Quiz</option>
           </select>
         </div>
@@ -1664,9 +1766,9 @@ const App = (() => {
       const b = loadBossState();
       box.innerHTML = `
         <div class="form-group"><label>World Boss Name</label><input id="tb-name" class="form-control" value="${b.name}"/></div>
-        <div class="form-group"><label>Boss Max HP (Recommended: 15,000–30,000 for 50 students)</label><input id="tb-hp" type="number" class="form-control" value="${b.maxHp}"/></div>
+        <div class="form-group"><label>Boss Max HP</label><input id="tb-hp" type="number" class="form-control" value="${b.maxHp}"/></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <button class="btn btn-gold" onclick="App.teacherTriggerBoss(true)">🔥 Force Spawn World Boss Now (Test 19:30)</button>
+          <button class="btn btn-gold" onclick="App.teacherTriggerBoss(true)">🔥 Force Spawn World Boss Now</button>
           <button class="btn btn-outline" onclick="App.teacherTriggerBoss(false)">⏸️ Reset to 19:30 Schedule</button>
         </div>
         <p style="font-size:0.84rem;color:var(--muted);margin-top:10px;">Current Boss HP: <strong>${b.hp} / ${b.maxHp}</strong> • Last Hit Winner: <strong>${b.lastHitBy || 'None yet'}</strong></p>
@@ -1676,7 +1778,7 @@ const App = (() => {
     if (tab === 'visuals') {
       const v = loadVisuals();
       box.innerHTML = `
-        <p class="subtitle">Paste any direct image URL to override Room or Map backgrounds (leave blank for built-in art).</p>
+        <p class="subtitle">Paste any direct image URL to override Room or Map backgrounds.</p>
         <div class="form-group"><label>Male Room URL</label><input id="tv-mr" class="form-control" value="${v.maleRoom||''}"/></div>
         <div class="form-group"><label>Female Room URL</label><input id="tv-fr" class="form-control" value="${v.femaleRoom||''}"/></div>
         <div class="form-group"><label>Map 1 Background URL</label><input id="tv-m1" class="form-control" value="${v.map1||''}"/></div>
@@ -1688,26 +1790,123 @@ const App = (() => {
     }
   }
 
+  function openTeacherGiftModal(email) {
+    const u = loadAllUsers()[email];
+    if (!u) return;
+    showModal(`
+      <h3>🎁 Gift to ${u.name} (${u.id})</h3>
+      <div class="form-group">
+        <label>Gift Type</label>
+        <select id="gift-type" class="form-control" onchange="App.toggleGiftFields()">
+          <option value="gold">💰 Gold</option>
+          <option value="pet">🐾 Pet (Custom Level)</option>
+          <option value="item">🎒 Held Item</option>
+        </select>
+      </div>
+      <div id="gift-gold-box" class="form-group">
+        <label>Gold Amount</label>
+        <input id="gift-gold-val" type="number" class="form-control" value="200" min="1"/>
+      </div>
+      <div id="gift-pet-box" class="hidden">
+        <div class="form-group">
+          <label>Select Species</label>
+          <select id="gift-pet-id" class="form-control">
+            ${Object.values(PET_SPECIES).map(s => `<option value="${s.id}">${s.baseName} (${s.type} • ${s.tier})</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Pet Level (1–20)</label>
+          <input id="gift-pet-lv" type="number" class="form-control" value="5" min="1" max="20"/>
+        </div>
+      </div>
+      <div id="gift-item-box" class="form-group hidden">
+        <label>Select Item</label>
+        <select id="gift-item-id" class="form-control">
+          ${HELD_ITEMS.map(it => `<option value="${it.id}">${it.name} (${it.rarity})</option>`).join('')}
+        </select>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button class="btn btn-outline btn-sm" onclick="App.closeModal()">Cancel</button>
+        <button class="btn btn-emerald btn-sm" onclick="App.teacherSendGift('${email}')">Send Gift</button>
+      </div>
+    `);
+  }
+
+  function toggleGiftFields() {
+    const t = document.getElementById('gift-type').value;
+    document.getElementById('gift-gold-box').classList.toggle('hidden', t !== 'gold');
+    document.getElementById('gift-pet-box').classList.toggle('hidden', t !== 'pet');
+    document.getElementById('gift-item-box').classList.toggle('hidden', t !== 'item');
+  }
+
+  async function teacherSendGift(email) {
+    const users = loadAllUsers();
+    const u = users[email];
+    if (!u) return;
+    const t = document.getElementById('gift-type').value;
+
+    if (t === 'gold') {
+      const amt = Math.max(1, parseInt(document.getElementById('gift-gold-val').value, 10) || 0);
+      u.gold = (u.gold || 0) + amt;
+      toast(`Đã tặng +${amt} Gold cho ${u.name}!`);
+    } else if (t === 'pet') {
+      if (!u.pets) u.pets = [];
+      if (u.pets.length >= 5) return toast('Học sinh đã đầy 5 Pet!');
+      const sid = document.getElementById('gift-pet-id').value;
+      const lv = Math.min(20, Math.max(1, parseInt(document.getElementById('gift-pet-lv').value, 10) || 1));
+      u.pets.push({ uid: 'gift_' + Date.now(), speciesId: sid, lv, exp: 0, natureId: randChoice(NATURES).id, itemId: null });
+      toast(`Đã tặng ${PET_SPECIES[sid].baseName} (Lv.${lv}) cho ${u.name}!`);
+    } else if (t === 'item') {
+      if (!u.bag) u.bag = [];
+      if (u.bag.length >= 9) return toast('Túi đồ học sinh đã đầy (9/9)!');
+      const iid = document.getElementById('gift-item-id').value;
+      u.bag.push(iid);
+      toast(`Đã tặng ${HELD_ITEMS.find(x=>x.id===iid).name} cho ${u.name}!`);
+    }
+
+    users[email] = u;
+    saveAllUsers(users);
+    if (isFirebaseOnline && db) {
+      try { await db.collection('users').doc(email).set(u); } catch (e) { console.warn(e); }
+    }
+    closeModal();
+    showTeacherTab('students');
+  }
+
+  function teacherUploadMapQuestions(mapNum, input) {
+    const file = input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        const list = Array.isArray(parsed) ? parsed : (parsed.questions || []);
+        if (!list.length) return toast('File JSON không có câu hỏi hợp lệ!');
+        const bank = loadQuestions();
+        const key = `map${mapNum}_wild`;
+        bank[key] = (bank[key] || []).concat(list);
+        saveQuestions(bank);
+        toast(`Đã thêm ${list.length} câu hỏi vào Map ${mapNum}!`);
+        showTeacherTab('questions');
+      } catch (e) {
+        toast('Lỗi đọc file JSON: ' + e.message);
+      }
+    };
+    reader.readAsText(file);
+  }
+
   async function teacherApprove(email, accept) {
     const users = loadAllUsers();
     if (!users[email]) return;
     if (accept) {
       users[email].approved = true;
       if (isFirebaseOnline && db) {
-        try {
-          await db.collection('users').doc(email).update({ approved: true });
-        } catch (e) {
-          console.warn('Lỗi duyệt trên Firebase:', e);
-        }
+        try { await db.collection('users').doc(email).update({ approved: true }); } catch (e) { console.warn(e); }
       }
     } else {
       delete users[email];
       if (isFirebaseOnline && db) {
-        try {
-          await db.collection('users').doc(email).delete();
-        } catch (e) {
-          console.warn('Lỗi xóa trên Firebase:', e);
-        }
+        try { await db.collection('users').doc(email).delete(); } catch (e) { console.warn(e); }
       }
     }
     saveAllUsers(users);
@@ -1721,11 +1920,7 @@ const App = (() => {
     delete users[email];
     saveAllUsers(users);
     if (isFirebaseOnline && db) {
-      try {
-        await db.collection('users').doc(email).delete();
-      } catch (e) {
-        console.warn('Lỗi xóa user trên Firebase:', e);
-      }
+      try { await db.collection('users').doc(email).delete(); } catch (e) { console.warn(e); }
     }
     if (currentUser && currentUser.email === email) currentUser = null;
     toast('Student account deleted.');
@@ -1745,7 +1940,7 @@ const App = (() => {
     if (!q || opts.some(x => !x)) return toast('Please fill in the question and all 4 options!');
     const bank = loadQuestions();
     if (!bank[cat]) bank[cat] = [];
-    bank[cat].push({ q, opts, a, tag: 'Teacher Added' });
+    bank[cat].push({ type: 'mcq', q, opts, a, tag: 'Teacher Added' });
     saveQuestions(bank);
     toast('Question added to live bank!');
     showTeacherTab('questions');
@@ -1792,6 +1987,7 @@ const App = (() => {
     setActivePet, unequipPetItem, releasePet, equipFromBag, sellFromBag,
     buyConsumable, buyRelic, buyOrEquipFrame, startPvPBattle, addFriendById, openTradeModal, confirmTrade,
     openTeacherPinLogin, verifyTeacherPin, exitTeacherDashboard, showTeacherTab,
+    openTeacherGiftModal, toggleGiftFields, teacherSendGift, teacherUploadMapQuestions,
     teacherApprove, teacherDeleteUser, teacherAddQuestion, teacherTriggerBoss, teacherSaveVisuals
   };
 })();
