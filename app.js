@@ -1544,27 +1544,18 @@ const App = (() => {
   // ---------------- TEACHER DASHBOARD ----------------
   function openTeacherPinLogin() {
     SoundFX.click();
-    showModal(`
-      <h3>👩‍🏫 Teacher Admin Access</h3>
-      <p class="subtitle">Enter your Teacher PIN to unlock.</p>
-      <div class="form-group">
-        <input id="teacher-pin-in" type="password" class="form-control" placeholder="Enter Teacher PIN" />
-      </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;">
-        <button class="btn btn-outline btn-sm" onclick="App.closeModal()">Cancel</button>
-        <button class="btn btn-violet btn-sm" onclick="App.verifyTeacherPin()">Unlock Dashboard</button>
-      </div>
-    `);
+    if (currentUser && currentUser.email === 'quocnam.aspk34@gmail.com') {
+      teacherPrevScreen = currentUser ? 'app' : 'login';
+      showScreen('app-shell');
+      switchView('teacher');
+      showTeacherTab('approvals');
+    } else {
+      toast('Only Teacher account can access this dashboard!');
+    }
   }
 
   function verifyTeacherPin() {
-    const pin = document.getElementById('teacher-pin-in').value;
-   if (pin !== (window.TEACHER_PIN || '210722')) return toast('Incorrect Teacher PIN!');
-    closeModal();
-    teacherPrevScreen = currentUser ? 'app' : 'login';
-    showScreen('app-shell');
-    switchView('teacher');
-    showTeacherTab('approvals');
+    openTeacherPinLogin();
   }
 
   function exitTeacherDashboard() {
