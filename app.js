@@ -1550,9 +1550,25 @@ const App = (() => {
     else showScreen('screen-login');
   }
 
-  function showTeacherTab(tab) {
+ async function showTeacherTab(tab) {
     const box = document.getElementById('teacher-tab-content');
-    const users = Object.values(loadAllUsers());
+    let usersMap = loadAllUsers();
+    if (isFirebaseOnline && db) {
+      box.innerHTML = `<p style="color:var(--muted);">⏳ Đang tải danh sách học sinh từ Firebase...</p>`;
+      try {
+        const snap = await db.collection('users').get();
+        usersMap = {};
+        snap.forEach(doc => {
+          const data = doc.data();
+          if (!data.email) data.email = doc.id;
+          usersMap[doc.id] = data;
+        });
+        saveAllUsers(usersMap);
+      } catch (e) {
+        console.warn('Lỗi tải users từ Firebase:', e);
+      }
+    }
+    const users = Object.values(usersMap);
 
     if (tab === 'approvals') {
       const pending = users.filter(u => !u.approved);
