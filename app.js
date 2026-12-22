@@ -1461,10 +1461,32 @@ const App = (() => {
     `).join('');
   }
 
-  function addFriendById() {
+ async function addFriendById() {
     const code = document.getElementById('friend-id-input').value.trim().toUpperCase();
-    const users = Object.values(loadAllUsers());
-    const target = users.find(u => u.id === code && u.email !== currentUser.email);
+    if (!code) return toast('Please enter a Trainer ID!');
+
+    let usersMap = loadAllUsers();
+    let target = Object.values(usersMap).find(u => u.id === code && u.email !== currentUser.email);
+
+    // Nếu chưa có trong máy cục bộ thì kéo trực tiếp từ Firebase về tìm
+    if (!target && isFirebaseOnline && db) {
+      toast('Searching classmate...');
+      try {
+        const snap = await db.collection('users').where('id', '==', code).get();
+        snap.forEach(doc => {
+          const data = doc.data();
+          if (!data.email) data.email = doc.id;
+          usersMap[doc.id] = data;
+          if (data.email !== currentUser.email) {
+            target = data;
+          }
+        });
+        saveAllUsers(usersMap);
+      } catch (e) {
+        console.warn('Lỗi tìm bạn trên Firebase:', e);
+      }
+    }
+
     if (!target) return toast('Trainer ID not found!');
     if (!currentUser.friends) currentUser.friends = [];
     if (currentUser.friends.includes(code)) return toast('Already in your Friends list!');
