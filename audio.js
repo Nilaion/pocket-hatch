@@ -1,48 +1,73 @@
 // ============================================================
-// WEB AUDIO API MELODY & SFX ENGINE (Zero external audio files needed)
+// WEB AUDIO API MELODY & SFX ENGINE (Mobile iOS/Android Unlock Ready)
 // ============================================================
 const SoundFX = (() => {
   let ctx = null;
   let muted = false;
   let lowHpInterval = null;
+  let unlocked = false;
 
   function getCtx() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) ctx = new AC();
     }
-    if (ctx && ctx.state === 'suspended') ctx.resume();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
     return ctx;
   }
+
+  function unlock() {
+    if (unlocked) return;
+    const c = getCtx();
+    if (!c) return;
+    if (c.state === 'suspended') {
+      c.resume().catch(() => {});
+    }
+    try {
+      const buf = c.createBuffer(1, 1, 22050);
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      src.start(0);
+      unlocked = true;
+    } catch (e) {}
+  }
+
+  ['touchstart', 'touchend', 'click', 'pointerdown'].forEach(evt => {
+    window.addEventListener(evt, unlock, { passive: true });
+  });
 
   function playNote(freq, startOffset, duration, type = 'triangle', gainVal = 0.14) {
     if (muted) return;
     const c = getCtx();
     if (!c) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    const now = c.currentTime;
     const osc = c.createOscillator();
     const gain = c.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, c.currentTime + startOffset);
-    gain.gain.setValueAtTime(0.001, c.currentTime + startOffset);
-    gain.gain.exponentialRampToValueAtTime(gainVal, c.currentTime + startOffset + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + startOffset + duration);
+    osc.frequency.setValueAtTime(freq, now + startOffset);
+    gain.gain.setValueAtTime(0.001, now + startOffset);
+    gain.gain.exponentialRampToValueAtTime(gainVal, now + startOffset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
     osc.connect(gain);
     gain.connect(c.destination);
-    osc.start(c.currentTime + startOffset);
-    osc.stop(c.currentTime + startOffset + duration + 0.02);
+    osc.start(now + startOffset);
+    osc.stop(now + startOffset + duration + 0.02);
   }
 
   return {
+    unlock,
     toggleMute() {
+      unlock();
       muted = !muted;
       if (muted) this.stopLowHp();
       return muted;
     },
     isMuted() { return muted; },
-
-    click() {
-      playNote(580, 0, 0.06, 'sine', 0.08);
-    },
+    click() { unlock(); playNote(580, 0, 0.06, 'sine', 0.08); },
     skillCast() {
       playNote(392, 0, 0.09, 'triangle', 0.14);
       playNote(523, 0.07, 0.10, 'triangle', 0.14);
