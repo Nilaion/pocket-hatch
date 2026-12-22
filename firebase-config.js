@@ -9,17 +9,18 @@
 // 4. Paste your Firebase Web App config below and save!
 
 window.FIREBASE_CONFIG = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:000000000000"
+  apiKey: "AIzaSyBY9Ob1OSB1_867iB1nALxTOrWI3fetBxs",
+  authDomain: "nilaion.firebaseapp.com",
+  projectId: "nilaion",
+  storageBucket: "nilaion.firebasestorage.app",
+  messagingSenderId: "908822598959",
+  appId: "1:908822598959:web:d389d80e5f945e2365fdda",
+  measurementId: "G-CJ7LKFW27L"
 };
 
 // Teacher Gmail accounts that automatically unlock the Teacher Dashboard
 window.TEACHER_EMAILS = [
-  "teacher@gmail.com"
+  "quocnam.aspk34@gmail.com"
 ];
 
 // Fallback Teacher PIN (useful in Demo Mode or quick classroom demo)
