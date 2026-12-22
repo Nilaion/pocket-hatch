@@ -24,4 +24,4 @@ window.TEACHER_EMAILS = [
 ];
 
 // Fallback Teacher PIN (useful in Demo Mode or quick classroom demo)
-window.TEACHER_PIN = "1234";
+window.TEACHER_PIN = "210722";
