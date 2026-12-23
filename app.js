@@ -237,29 +237,29 @@ const App = (() => {
   }
 
   // ---------------- AUTH & REGISTRATION ----------------
-  async function loginWithGoogle() {
-    SoundFX.unlock();
-    SoundFX.click();
-    if (!isFirebaseOnline || !auth) {
-      toast('Firebase chưa kết nối – dùng Demo bên dưới!');
-      return loginDemoStudent();
-    }
-    const provider = new firebase.auth.GoogleAuthProvider();
-    try {
-      toast('Opening Google Sign-In...');
-      const res = await auth.signInWithPopup(provider);
-      await handleSignedInEmail(res.user.email, res.user.displayName);
-    } catch (e) {
+ async function loginWithGoogle() {
+  SoundFX.unlock();
+  SoundFX.click();
+  if (!isFirebaseOnline || !auth) {
+    toast('Firebase chưa kết nối - dùng Demo bên dưới!');
+    return loginDemoStudent();
+  }
+  const provider = new firebase.auth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    toast('Opening Google Sign-In...');
+    const res = await auth.signInWithPopup(provider);
+    await handleSignedInEmail(res.user.email, res.user.displayName);
+  } catch (e) {
+    if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
+      alert('Trình duyệt đang chặn cửa sổ đăng nhập Google.\nVui lòng bấm "Cho phép" (Allow) bật pop-up hoặc mở link bằng Safari/Chrome!');
+    } else if (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request') {
+      toast('Sign-in cancelled.');
+    } else {
       alert('Login error: ' + (e.code || '') + ' - ' + (e.message || e));
-      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
-        try {
-          await auth.signInWithRedirect(provider);
-        } catch (err) {
-          alert('Redirect error: ' + (err.message || err));
-        }
-      }
     }
   }
+}
 
   async function loginDemoStudent() {
     SoundFX.unlock();
