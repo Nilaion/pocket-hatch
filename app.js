@@ -1525,7 +1525,7 @@ const App = (() => {
     }).join('');
   }
 
- function startPvpBattle(oppEmail, mode) {
+ function startPvPBattle(oppEmail, mode) {
     const opp = loadAllUsers()[oppEmail];
     if (!opp || !opp.pets.length) return;
     if (mode === 'pvp_rta' && isFirebaseOnline && db && auth?.currentUser) {
