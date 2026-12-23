@@ -701,27 +701,24 @@
       };
 
       function ensureFxLayer() {
-        const stage = document.getElementById('battle-stage');
-        if (!stage) return null;
-        if (getComputedStyle(stage).position === 'static') stage.style.position = 'relative';
         let layer = document.getElementById('battle-fx-layer');
         if (!layer) {
           layer = document.createElement('div');
           layer.id = 'battle-fx-layer';
-          stage.appendChild(layer);
+          document.body.appendChild(layer);
+        } else if (layer.parentElement !== document.body) {
+          document.body.appendChild(layer);
         }
         return layer;
       }
 
       function getImgCenter(imgId) {
-        const stage = document.getElementById('battle-stage');
         const img = document.getElementById(imgId);
-        if (!stage || !img) return { x: 140, y: 120 };
-        const sr = stage.getBoundingClientRect();
+        if (!img) return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
         const ir = img.getBoundingClientRect();
         return {
-          x: ir.left - sr.left + ir.width / 2,
-          y: ir.top - sr.top + ir.height / 2
+          x: ir.left + ir.width / 2,
+          y: ir.top + ir.height / 2
         };
       }
 
