@@ -113,6 +113,118 @@ const SoundFX = (() => {
       playNote(207, 0.22, 0.20, 'sawtooth', 0.13);
       playNote(196, 0.44, 0.35, 'sawtooth', 0.14);
     },
+    // --- ELEMENTAL & ACTION SKILL SFX ---
+    playSkill(element = 'normal', action = 'hit') {
+      unlock();
+      if (muted) return;
+      const e = String(element || 'normal').toLowerCase();
+      const a = String(action || 'hit').toLowerCase();
+
+      if (a === 'bite' || a === 'fang') {
+        playNote(280, 0, 0.05, 'sawtooth', 0.16);
+        playNote(140, 0.05, 0.08, 'square', 0.18);
+        playNote(95, 0.10, 0.09, 'sawtooth', 0.14);
+        return;
+      }
+      if (a === 'punch' || a === 'bash' || a === 'ram' || a === 'tackle') {
+        playNote(160, 0, 0.06, 'square', 0.18);
+        playNote(110, 0.04, 0.12, 'sawtooth', 0.20);
+        playNote(65, 0.09, 0.14, 'triangle', 0.16);
+        return;
+      }
+      if (a === 'slash' || a === 'claw') {
+        playNote(920, 0, 0.05, 'sawtooth', 0.11);
+        playNote(620, 0.04, 0.06, 'sawtooth', 0.12);
+        playNote(380, 0.08, 0.09, 'square', 0.10);
+        return;
+      }
+
+      switch (e) {
+        case 'fire':
+          playNote(220, 0, 0.09, 'sawtooth', 0.13);
+          playNote(310, 0.06, 0.14, 'sawtooth', 0.15);
+          playNote(180, 0.14, 0.18, 'square', 0.10);
+          break;
+        case 'water':
+          playNote(340, 0, 0.07, 'sine', 0.13);
+          playNote(480, 0.06, 0.09, 'sine', 0.14);
+          playNote(290, 0.13, 0.14, 'triangle', 0.12);
+          break;
+        case 'grass':
+        case 'bug':
+          playNote(540, 0, 0.06, 'triangle', 0.12);
+          playNote(680, 0.06, 0.07, 'triangle', 0.12);
+          playNote(460, 0.12, 0.12, 'sine', 0.11);
+          break;
+        case 'electric':
+          playNote(880, 0, 0.04, 'square', 0.12);
+          playNote(1180, 0.04, 0.05, 'sawtooth', 0.13);
+          playNote(520, 0.09, 0.08, 'square', 0.12);
+          playNote(980, 0.14, 0.09, 'sawtooth', 0.11);
+          break;
+        case 'ice':
+          playNote(1100, 0, 0.06, 'sine', 0.12);
+          playNote(1320, 0.05, 0.08, 'triangle', 0.12);
+          playNote(880, 0.11, 0.12, 'sine', 0.11);
+          break;
+        case 'fighting':
+          playNote(180, 0, 0.06, 'square', 0.18);
+          playNote(120, 0.06, 0.10, 'sawtooth', 0.19);
+          playNote(80, 0.12, 0.14, 'triangle', 0.16);
+          break;
+        case 'poison':
+          playNote(260, 0, 0.09, 'sawtooth', 0.11);
+          playNote(235, 0.08, 0.11, 'sine', 0.12);
+          playNote(190, 0.16, 0.14, 'sawtooth', 0.10);
+          break;
+        case 'ground':
+        case 'rock':
+          playNote(130, 0, 0.12, 'sawtooth', 0.18);
+          playNote(95, 0.08, 0.16, 'square', 0.16);
+          playNote(70, 0.16, 0.18, 'triangle', 0.15);
+          break;
+        case 'flying':
+          playNote(600, 0, 0.06, 'sine', 0.11);
+          playNote(900, 0.05, 0.08, 'triangle', 0.11);
+          playNote(420, 0.11, 0.12, 'sine', 0.10);
+          break;
+        case 'psychic':
+          playNote(440, 0, 0.08, 'sine', 0.12);
+          playNote(660, 0.07, 0.09, 'sine', 0.13);
+          playNote(880, 0.14, 0.14, 'triangle', 0.12);
+          break;
+        case 'ghost':
+        case 'dark':
+          playNote(310, 0, 0.10, 'triangle', 0.13);
+          playNote(230, 0.09, 0.12, 'sawtooth', 0.12);
+          playNote(150, 0.18, 0.18, 'sine', 0.11);
+          break;
+        case 'dragon':
+          playNote(240, 0, 0.10, 'sawtooth', 0.16);
+          playNote(360, 0.08, 0.12, 'square', 0.14);
+          playNote(180, 0.16, 0.22, 'sawtooth', 0.15);
+          break;
+        case 'steel':
+          playNote(740, 0, 0.05, 'square', 0.13);
+          playNote(1080, 0.04, 0.09, 'triangle', 0.14);
+          playNote(520, 0.11, 0.12, 'square', 0.11);
+          break;
+        case 'fairy':
+          playNote(784, 0, 0.08, 'sine', 0.11);
+          playNote(988, 0.06, 0.09, 'sine', 0.12);
+          playNote(1318, 0.12, 0.16, 'triangle', 0.13);
+          break;
+        default:
+          this.skillCast();
+      }
+    },
+    faint() {
+      this.stopLowHp();
+      playNote(440, 0, 0.12, 'sawtooth', 0.12);
+      playNote(330, 0.12, 0.14, 'sawtooth', 0.12);
+      playNote(220, 0.26, 0.20, 'triangle', 0.13);
+      playNote(140, 0.44, 0.30, 'sine', 0.11);
+    },
     startLowHp() {
       if (lowHpInterval || muted) return;
       lowHpInterval = setInterval(() => {
