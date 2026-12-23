@@ -888,25 +888,41 @@
         }
       }
 
-      // 4) Tự động xáo trộn đáp án A / B / C / D mỗi lần modal câu hỏi xuất hiện
+     // 4) Xáo trộn đáp án A / B / C / D ĐÚNG 1 LẦN khi có câu hỏi mới xuất hiện
       function shuffleModalOptions() {
         const box = document.getElementById('modal-box');
         if (!box) return;
+        let lastQuestionKey = '';
+
         const obs = new MutationObserver(() => {
           const btns = Array.from(box.querySelectorAll('button'));
           const optBtns = btns.filter(b => /^[A-D][\.\)\:]\s*/.test((b.textContent || '').trim()));
-          if (optBtns.length === 4 && !box.dataset.shuffledNow) {
-            box.dataset.shuffledNow = '1';
-            const parent = optBtns[0].parentElement;
-            const labels = ['A', 'B', 'C', 'D'];
-            const shuffled = optBtns.slice().sort(() => Math.random() - 0.5);
-            shuffled.forEach((btn, idx) => {
-              btn.textContent = btn.textContent.replace(/^[A-D]([\.\)\:])\s*/, `${labels[idx]}$1 `);
-              parent.appendChild(btn);
-            });
-            setTimeout(() => { delete box.dataset.shuffledNow; }, 120);
+          if (optBtns.length !== 4) {
+            // Khi modal đóng hoặc không phải câu hỏi trắc nghiệm -> reset để lần sau còn xáo
+            lastQuestionKey = '';
+            return;
           }
+
+          // Tạo chữ ký riêng cho câu hỏi hiện tại (không bị ảnh hưởng bởi đồng hồ đếm ngược)
+          const cleanOptions = optBtns
+            .map(b => b.textContent.replace(/^[A-D][\.\)\:]\s*/, '').trim())
+            .sort()
+            .join('|');
+
+          // Nếu vẫn là câu hỏi đang mở thì KHÔNG làm gì cả (giữ nguyên vị trí)
+          if (cleanOptions === lastQuestionKey) return;
+          lastQuestionKey = cleanOptions;
+
+          const parent = optBtns[0].parentElement;
+          const labels = ['A', 'B', 'C', 'D'];
+          const shuffled = optBtns.slice().sort(() => Math.random() - 0.5);
+
+          shuffled.forEach((btn, idx) => {
+            btn.textContent = btn.textContent.replace(/^[A-D]([\.\)\:])\s*/, `${labels[idx]}$1 `);
+            parent.appendChild(btn);
+          });
         });
+
         obs.observe(box, { childList: true, subtree: true });
       }
 
