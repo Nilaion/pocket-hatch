@@ -1,6 +1,7 @@
 // ============================================================
 // POCKET HATCH: ELEMENTAL FRIENDS — COMPLETE GAME ENGINE
 // Supports BOTH Online Firebase Mode & Instant Local Demo Mode
+// Upgraded with BattleFX visual/sound triggers & English logs
 // ============================================================
 
 const App = (() => {
@@ -192,10 +193,11 @@ const App = (() => {
         snap.docChanges().forEach(change => {
           if (change.type === 'added') {
             const tr = change.doc.data();
-            toast(`🔁 ${tr.fromName} gửi lời mời giao dịch vật phẩm!`);
+            toast(`🔁 ${tr.fromName} sent a trade offer!`);
           }
         });
-      }, () => {}); if (typeof pvpInitListener === 'function') pvpInitListener();
+      }, () => {});
+    if (typeof pvpInitListener === 'function') pvpInitListener();
   }
 
   // ---------------- INIT ----------------
@@ -206,11 +208,12 @@ const App = (() => {
         auth = firebase.auth();
         db = firebase.firestore();
         isFirebaseOnline = true;
-    auth.getRedirectResult().then(res => {
+        auth.getRedirectResult().then(res => {
           if (res && res.user) {
             handleSignedInEmail(res.user.email, res.user.displayName);
           }
-        }).catch(() => {});  }
+        }).catch(() => {});
+      }
     } catch (e) { console.warn('Firebase init skipped:', e); }
 
     const ind = document.getElementById('mode-indicator');
@@ -234,7 +237,7 @@ const App = (() => {
   }
 
   // ---------------- AUTH & REGISTRATION ----------------
- async function loginWithGoogle() {
+  async function loginWithGoogle() {
     SoundFX.unlock();
     SoundFX.click();
     if (!isFirebaseOnline || !auth) {
@@ -243,18 +246,16 @@ const App = (() => {
     }
     const provider = new firebase.auth.GoogleAuthProvider();
     try {
-      toast('Đang mở đăng nhập Google...');
+      toast('Opening Google Sign-In...');
       const res = await auth.signInWithPopup(provider);
       await handleSignedInEmail(res.user.email, res.user.displayName);
     } catch (e) {
-      // Hiện lỗi rõ ràng trên điện thoại để biết chính xác vì sao bị chặn
-      alert('Lỗi đăng nhập: ' + (e.code || '') + ' - ' + (e.message || e));
-      // Nếu popup bị chặn thì mới thử Redirect
+      alert('Login error: ' + (e.code || '') + ' - ' + (e.message || e));
       if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
         try {
           await auth.signInWithRedirect(provider);
         } catch (err) {
-          alert('Lỗi Redirect: ' + (err.message || err));
+          alert('Redirect error: ' + (err.message || err));
         }
       }
     }
@@ -673,7 +674,6 @@ const App = (() => {
   function initBattle(config) {
     const ap = getActivePet();
     if (!ap) return toast('No active pet!');
-    const pStats = computePetStats(ap);
     const eStats = computePetStats(config.enemy);
     const enemyMaxHp = config.overrideEnemyMaxHp || eStats.hp;
     const enemyCurHp = config.overrideEnemyCurHp !== undefined ? config.overrideEnemyCurHp : enemyMaxHp;
@@ -997,7 +997,13 @@ const App = (() => {
     const p = battle.playerTeam[battle.pIdx];
     const e = battle.enemy;
     const pSp = PET_SPECIES[p.pet.speciesId];
+    const pName = p.pet.lv >= 15 ? pSp.evoName : pSp.baseName;
     let msg = '';
+
+    // Trigger BattleFX animation & elemental/action sound directly
+    if (window.BattleFX && typeof window.BattleFX.playSkillVisual === 'function') {
+      window.BattleFX.playSkillVisual('player', sk.name);
+    }
 
     if (sk.kind === 'buff' || sk.kind === 'heal') {
       SoundFX.heal();
@@ -1005,20 +1011,22 @@ const App = (() => {
         const h = Math.round(p.maxHp * sk.healPct);
         p.hp = Math.min(p.maxHp, p.hp + h);
         p.status = null;
-        msg = `✨ ${pSp.baseName} used ${sk.name} and restored ${h} HP!`;
+        msg = `${pName} used ${sk.name}! Restored ${h} HP!`;
       } else {
         p.atkBuff = Math.min(1.5, p.atkBuff + 0.18);
         p.defBuff = Math.min(1.5, p.defBuff + 0.18);
         if (sk.shieldPct) p.shield += Math.round(p.maxHp * sk.shieldPct);
-        msg = `🛡️ ${pSp.baseName} used ${sk.name}! Stats & defenses boosted!`;
+        msg = `${pName} used ${sk.name}! Stats & defenses boosted!`;
       }
     } else {
       const { dmg, typeMult, isCrit } = calcDamage(p, e, sk);
       applyDamage(e, dmg);
       if (typeMult >= 1.5) SoundFX.superEffective(); else SoundFX.skillCast();
       const eImg = document.getElementById('b-e-img');
-      eImg.classList.add('hit-shake');
-      setTimeout(() => eImg.classList.remove('hit-shake'), 360);
+      if (eImg) {
+        eImg.classList.add('hit-shake');
+        setTimeout(() => eImg.classList.remove('hit-shake'), 360);
+      }
 
       const lsPct = (sk.lifesteal || 0) + (p.pet.itemId === 'item_08' ? 0.15 : 0);
       if (lsPct > 0 && dmg > 0) {
@@ -1029,8 +1037,8 @@ const App = (() => {
       if (sk.shieldPct) p.shield += Math.round(p.maxHp * sk.shieldPct);
       if (sk.effect && e.pet.speciesId !== 'aethelgard' && Math.random() < 0.45) e.status = sk.effect;
 
-      msg = `💥 ${sk.name} dealt ${dmg} DMG!`;
-      if (isCrit) msg += ' (CRITICAL!)';
+      msg = `${pName} used ${sk.name}! (${dmg} DMG)`;
+      if (isCrit) msg += ' CRITICAL!';
       if (typeMult >= 1.5) msg += ' Super Effective!';
       if (typeMult === 0) msg += ' Immune (0 DMG)!';
 
@@ -1064,44 +1072,53 @@ const App = (() => {
     const p = battle.playerTeam[battle.pIdx];
     const e = battle.enemy;
     const eSp = PET_SPECIES[e.pet.speciesId];
+    const eName = e.pet.lv >= 15 ? eSp.evoName : eSp.baseName;
 
     if (e.status === 'freeze' || e.status === 'stun') {
       const stName = e.status.toUpperCase();
       e.status = null;
       battle.locked = false;
       battle.turn++;
-      renderBattleUI(`❄️ Enemy is ${stName} and skips its turn!`);
+      renderBattleUI(`The foe ${eName} is ${stName} and skips its turn!`);
       return;
     }
 
     const avail = eSp.skills.filter(s => e.pet.lv >= s.lv && s.kind !== 'buff' && s.kind !== 'heal');
     const eSk = randChoice(avail.length ? avail : [eSp.skills[0]]);
+
+    // Trigger BattleFX animation & sound for enemy attack
+    if (window.BattleFX && typeof window.BattleFX.playSkillVisual === 'function') {
+      window.BattleFX.playSkillVisual('enemy', eSk.name);
+    }
+
     const { dmg, typeMult } = calcDamage(e, p, eSk);
 
     if (Math.random() < (p.stats.dodge || 0.04)) {
       battle.locked = false;
       battle.turn++;
-      renderBattleUI(`💨 Your pet gracefully DODGED ${eSk.name}!`);
+      renderBattleUI(`Your pet gracefully dodged The foe ${eName}'s ${eSk.name}!`);
       return;
     }
 
     applyDamage(p, dmg);
     SoundFX.hitEnemy();
     const pImg = document.getElementById('b-p-img');
-    pImg.classList.add('hit-shake');
-    setTimeout(() => pImg.classList.remove('hit-shake'), 360);
+    if (pImg) {
+      pImg.classList.add('hit-shake');
+      setTimeout(() => pImg.classList.remove('hit-shake'), 360);
+    }
 
     if (p.pet.itemId === 'item_11' && dmg > 0) {
       applyDamage(e, Math.round(dmg * 0.15));
     }
 
-    let msg = `⚔️ Enemy used ${eSk.name} and dealt ${dmg} DMG!`;
-    if (typeMult >= 1.5) msg += ' (Super Effective!)';
+    let msg = `The foe ${eName} used ${eSk.name}! (${dmg} DMG)`;
+    if (typeMult >= 1.5) msg += ' Super Effective!';
 
     if (p.hp <= 0) {
       const alive = battle.playerTeam.filter(x => x.hp > 0);
       if (alive.length > 0) {
-        renderBattleUI('💀 Your active pet fainted! Choose another pet from your team!');
+        renderBattleUI('Your active pet was fainted! Choose another pet from your team!');
         openSwitchPetModal(true);
         return;
       } else {
@@ -1120,6 +1137,8 @@ const App = (() => {
     if (!battle || battle.locked) return;
     if (currentUser.potions <= 0) return toast('No HP Potions left! Buy more in the Shop.');
     const p = battle.playerTeam[battle.pIdx];
+    const pSp = PET_SPECIES[p.pet.speciesId];
+    const pName = p.pet.lv >= 15 ? pSp.evoName : pSp.baseName;
     if (p.hp >= p.maxHp) return toast('HP is already full!');
     battle.locked = true;
     currentUser.potions--;
@@ -1128,7 +1147,7 @@ const App = (() => {
     SoundFX.heal();
     saveCurrentUser();
     updateHud();
-    renderBattleUI(`🧪 Used HP Potion (+${heal} HP)! Enemy's turn...`);
+    renderBattleUI(`${pName} used a Healing Potion (+${heal} HP)!`);
     setTimeout(executeEnemyTurn, 900);
   }
 
@@ -1158,7 +1177,7 @@ const App = (() => {
     battle.pIdx = newIdx;
     battle.locked = false;
     closeModal();
-    renderBattleUI(`🔄 Switched active pet! Ready for action!`);
+    renderBattleUI(`Switched active pet! Ready for action!`);
   }
 
   // 1 TURN = 1 ACTION: Throwing Net consumes the turn!
@@ -1200,7 +1219,7 @@ const App = (() => {
       `);
     } else {
       SoundFX.wrongAnswer();
-      renderBattleUI(`🥅 Oh no! ${eSp.baseName} broke free! Enemy's turn...`);
+      renderBattleUI(`Oh no! The foe ${eSp.baseName} broke free!`);
       setTimeout(executeEnemyTurn, 900);
     }
   }
@@ -1211,7 +1230,6 @@ const App = (() => {
     const lastHitPet = currentUser.pets[battle.pIdx];
     const sp = PET_SPECIES[lastHitPet.speciesId];
 
-    // Reduced EXP & Gold rewards (balanced progression)
     let expGain = Math.round(map.baseExp * 0.65);
     let goldGain = Math.round(map.baseGold * 0.65);
     let extraNote = '';
@@ -1297,6 +1315,12 @@ const App = (() => {
 
   function fleeBattle() {
     SoundFX.stopLowHp();
+    if (battle && window.BattleFX && typeof window.BattleFX.setBattleLog === 'function') {
+      const p = battle.playerTeam[battle.pIdx];
+      const pSp = PET_SPECIES[p.pet.speciesId];
+      const pName = p.pet.lv >= 15 ? pSp.evoName : pSp.baseName;
+      window.BattleFX.setBattleLog(`${pName} fled from battle!`);
+    }
     battle = null;
     switchView('adventure');
   }
@@ -1525,7 +1549,7 @@ const App = (() => {
     }).join('');
   }
 
- function startPvPBattle(oppEmail, mode) {
+  function startPvPBattle(oppEmail, mode) {
     const opp = loadAllUsers()[oppEmail];
     if (!opp || !opp.pets.length) return;
     if (mode === 'pvp_rta' && isFirebaseOnline && db && auth?.currentUser) {
@@ -1584,7 +1608,7 @@ const App = (() => {
         });
         saveAllUsers(usersMap);
       } catch (e) {
-        console.warn('Lỗi tìm bạn trên Firebase:', e);
+        console.warn('Error searching friend on Firebase:', e);
       }
     }
 
@@ -1661,7 +1685,7 @@ const App = (() => {
       switchView('teacher');
       showTeacherTab('approvals');
     } else {
-      toast('Chỉ Gmail giáo viên (quocnam.aspk34@gmail.com) mới có quyền vào Teacher Dashboard!');
+      toast('Only the teacher Gmail account can access the Teacher Dashboard!');
     }
   }
 
@@ -1678,7 +1702,7 @@ const App = (() => {
     const box = document.getElementById('teacher-tab-content');
     let usersMap = loadAllUsers();
     if (isFirebaseOnline && db) {
-      box.innerHTML = `<p style="color:var(--muted);">⏳ Đang tải danh sách học sinh từ Firebase...</p>`;
+      box.innerHTML = `<p style="color:var(--muted);">⏳ Loading student list from Firebase...</p>`;
       try {
         const snap = await db.collection('users').get();
         usersMap = {};
@@ -1689,7 +1713,7 @@ const App = (() => {
         });
         saveAllUsers(usersMap);
       } catch (e) {
-        console.warn('Lỗi tải users từ Firebase:', e);
+        console.warn('Error loading users from Firebase:', e);
       }
     }
     const users = Object.values(usersMap);
@@ -1866,20 +1890,20 @@ const App = (() => {
     if (t === 'gold') {
       const amt = Math.max(1, parseInt(document.getElementById('gift-gold-val').value, 10) || 0);
       u.gold = (u.gold || 0) + amt;
-      toast(`Đã tặng +${amt} Gold cho ${u.name}!`);
+      toast(`Gifted +${amt} Gold to ${u.name}!`);
     } else if (t === 'pet') {
       if (!u.pets) u.pets = [];
-      if (u.pets.length >= 5) return toast('Học sinh đã đầy 5 Pet!');
+      if (u.pets.length >= 5) return toast('Student already has 5 Pets!');
       const sid = document.getElementById('gift-pet-id').value;
       const lv = Math.min(20, Math.max(1, parseInt(document.getElementById('gift-pet-lv').value, 10) || 1));
       u.pets.push({ uid: 'gift_' + Date.now(), speciesId: sid, lv, exp: 0, natureId: randChoice(NATURES).id, itemId: null });
-      toast(`Đã tặng ${PET_SPECIES[sid].baseName} (Lv.${lv}) cho ${u.name}!`);
+      toast(`Gifted ${PET_SPECIES[sid].baseName} (Lv.${lv}) to ${u.name}!`);
     } else if (t === 'item') {
       if (!u.bag) u.bag = [];
-      if (u.bag.length >= 9) return toast('Túi đồ học sinh đã đầy (9/9)!');
+      if (u.bag.length >= 9) return toast('Student bag is full (9/9)!');
       const iid = document.getElementById('gift-item-id').value;
       u.bag.push(iid);
-      toast(`Đã tặng ${HELD_ITEMS.find(x=>x.id===iid).name} cho ${u.name}!`);
+      toast(`Gifted ${HELD_ITEMS.find(x=>x.id===iid).name} to ${u.name}!`);
     }
 
     users[email] = u;
@@ -1899,15 +1923,15 @@ const App = (() => {
       try {
         const parsed = JSON.parse(reader.result);
         const list = Array.isArray(parsed) ? parsed : (parsed.questions || []);
-        if (!list.length) return toast('File JSON không có câu hỏi hợp lệ!');
+        if (!list.length) return toast('Invalid JSON file!');
         const bank = loadQuestions();
         const key = `map${mapNum}_wild`;
         bank[key] = (bank[key] || []).concat(list);
         saveQuestions(bank);
-        toast(`Đã thêm ${list.length} câu hỏi vào Map ${mapNum}!`);
+        toast(`Added ${list.length} questions to Map ${mapNum}!`);
         showTeacherTab('questions');
       } catch (e) {
-        toast('Lỗi đọc file JSON: ' + e.message);
+        toast('Error reading JSON file: ' + e.message);
       }
     };
     reader.readAsText(file);
@@ -1993,7 +2017,8 @@ const App = (() => {
     updateHud();
     toast('Custom backgrounds saved!');
   }
-// ================== REAL-TIME PVP ARENA (FIRESTORE) ==================
+
+  // ================== REAL-TIME PVP ARENA (FIRESTORE) ==================
   let pvpRoomUnsub = null;
   let pvpInviteUnsub = null;
   let pvpState = { roomId: null, myRole: null, locked: false, resolving: false };
@@ -2059,12 +2084,12 @@ const App = (() => {
   async function pvpChallengeFriend(friend) {
     pvpInjectStyles();
     if (!isFirebaseOnline || !db || !auth?.currentUser || !currentUser) {
-      toast('Cần đăng nhập Firebase để đấu PvP real-time!');
+      toast('Firebase login required for real-time PvP!');
       return;
     }
     const targetEmail = friend?.email || '';
     const targetName = friend?.name || friend?.id || 'Friend';
-    if (!targetEmail) { toast('Không tìm thấy email bạn bè!'); return; }
+    if (!targetEmail) { toast('Friend email not found!'); return; }
 
     const roomRef = db.collection('pvp_rooms').doc();
     const roomData = {
@@ -2087,7 +2112,7 @@ const App = (() => {
         action: null
       },
       turn: 1,
-      lastLog: `Đang chờ ${targetName} chấp nhận...`,
+      lastLog: `Waiting for ${targetName} to accept...`,
       winnerUid: null,
       updatedAt: Date.now()
     };
@@ -2102,14 +2127,14 @@ const App = (() => {
     wrap.className = 'pvp-modal-bg';
     wrap.innerHTML = `
       <div class="pvp-card" style="text-align:center">
-        <div style="font-size:18px;font-weight:800;margin-bottom:6px">⚔️ Thách đấu PvP Arena!</div>
+        <div style="font-size:18px;font-weight:800;margin-bottom:6px">⚔️ PvP Arena Challenge!</div>
         <div style="color:#cbd5e1;font-size:14px;margin-bottom:14px">
-          <strong>${room.host.name}</strong> (${room.host.id}) mời bạn đấu!<br>
+          <strong>${room.host.name}</strong> (${room.host.id}) invited you to battle!<br>
           Pet: <strong>${room.host.pet.name}</strong> (Lv.${room.host.pet.lv})
         </div>
         <div style="display:flex;gap:10px;justify-content:center">
-          <button class="pvp-btn green" id="pvp-accept-btn">Chấp nhận</button>
-          <button class="pvp-btn red" id="pvp-decline-btn">Từ chối</button>
+          <button class="pvp-btn green" id="pvp-accept-btn">Accept</button>
+          <button class="pvp-btn red" id="pvp-decline-btn">Decline</button>
         </div>
       </div>`;
     document.body.appendChild(wrap);
@@ -2120,7 +2145,7 @@ const App = (() => {
         status: 'active',
         'guest.uid': auth.currentUser.uid,
         'guest.pet': pvpGetActivePetSnapshot(),
-        lastLog: 'Trận đấu bắt đầu! Chọn hành động!',
+        lastLog: 'Battle started! Choose your action!',
         updatedAt: Date.now()
       });
       pvpJoinRoom(room.roomId, 'guest');
@@ -2129,7 +2154,7 @@ const App = (() => {
       wrap.remove();
       await db.collection('pvp_rooms').doc(room.roomId).update({
         status: 'cancelled',
-        lastLog: 'Lời thách đấu đã bị từ chối.',
+        lastLog: 'Challenge declined.',
         updatedAt: Date.now()
       });
     };
@@ -2144,7 +2169,7 @@ const App = (() => {
       modal = document.createElement('div');
       modal.id = 'pvp-arena-modal';
       modal.className = 'pvp-modal-bg';
-      modal.innerHTML = `<div class="pvp-card" id="pvp-arena-content">Đang vào Arena...</div>`;
+      modal.innerHTML = `<div class="pvp-card" id="pvp-arena-content">Entering Arena...</div>`;
       document.body.appendChild(modal);
     }
 
@@ -2170,18 +2195,18 @@ const App = (() => {
     const hpPct = p => p ? Math.max(0, Math.min(100, Math.round((p.hp / p.maxHp) * 100))) : 0;
 
     if (room.status === 'cancelled') {
-      box.innerHTML = `<div style="text-align:center"><div style="font-size:17px;font-weight:800;margin-bottom:8px">Đã hủy trận</div><div style="color:#cbd5e1;margin-bottom:14px">${room.lastLog || ''}</div><button class="pvp-btn gray" id="pvp-close-btn">Đóng</button></div>`;
+      box.innerHTML = `<div style="text-align:center"><div style="font-size:17px;font-weight:800;margin-bottom:8px">Match Cancelled</div><div style="color:#cbd5e1;margin-bottom:14px">${room.lastLog || ''}</div><button class="pvp-btn gray" id="pvp-close-btn">Close</button></div>`;
       box.querySelector('#pvp-close-btn').onclick = pvpCloseArena;
       return;
     }
     if (room.status === 'waiting') {
-      box.innerHTML = `<div style="text-align:center"><div style="font-size:17px;font-weight:800;margin-bottom:8px">Đang chờ ${oppSide.name}...</div><button class="pvp-btn red" id="pvp-cancel-btn">Hủy</button></div>`;
+      box.innerHTML = `<div style="text-align:center"><div style="font-size:17px;font-weight:800;margin-bottom:8px">Waiting for ${oppSide.name}...</div><button class="pvp-btn red" id="pvp-cancel-btn">Cancel</button></div>`;
       box.querySelector('#pvp-cancel-btn').onclick = () => pvpLeaveRoom(room);
       return;
     }
     if (room.status === 'finished') {
       const won = room.winnerUid === meSide.uid;
-      box.innerHTML = `<div style="text-align:center"><div style="font-size:22px;font-weight:900;color:${won ? '#4ade80' : '#f87171'};margin-bottom:6px">${won ? 'CHIẾN THẮNG!' : 'THẤT BẠI'}</div><div style="color:#cbd5e1;font-size:13px;margin-bottom:14px">${room.lastLog || ''}</div><button class="pvp-btn green" id="pvp-close-btn">Quay lại</button></div>`;
+      box.innerHTML = `<div style="text-align:center"><div style="font-size:22px;font-weight:900;color:${won ? '#4ade80' : '#f87171'};margin-bottom:6px">${won ? 'VICTORY!' : 'DEFEAT'}</div><div style="color:#cbd5e1;font-size:13px;margin-bottom:14px">${room.lastLog || ''}</div><button class="pvp-btn green" id="pvp-close-btn">Back</button></div>`;
       box.querySelector('#pvp-close-btn').onclick = pvpCloseArena;
       return;
     }
@@ -2189,10 +2214,10 @@ const App = (() => {
     const myPet = meSide.pet, oppPet = oppSide.pet;
     const myPct = hpPct(myPet), oppPct = hpPct(oppPet);
     box.innerHTML = `
-      <div class="pvp-arena-bar"><span>Lượt ${room.turn}</span><button class="pvp-btn gray" id="pvp-leave-btn" style="padding:4px 8px;font-size:11px">Rời trận</button></div>
+      <div class="pvp-arena-bar"><span>Turn ${room.turn}</span><button class="pvp-btn gray" id="pvp-leave-btn" style="padding:4px 8px;font-size:11px">Leave</button></div>
       <div class="pvp-vs-row">
         <div class="pvp-pet-box">
-          <div style="font-size:12px;color:#38bdf8;font-weight:700">BẠN • ${meSide.name}</div>
+          <div style="font-size:12px;color:#38bdf8;font-weight:700">YOU • ${meSide.name}</div>
           <div style="font-weight:800;margin-top:2px">${myPet.name} <span style="font-size:11px;color:#94a3b8">Lv.${myPet.lv}</span></div>
           <div style="font-size:11px;color:#cbd5e1">${myPet.hp}/${myPet.maxHp} HP</div>
           <div class="pvp-hp-track"><div class="pvp-hp-fill ${myPct < 30 ? 'low' : ''}" style="width:${myPct}%"></div></div>
@@ -2204,10 +2229,10 @@ const App = (() => {
           <div class="pvp-hp-track"><div class="pvp-hp-fill ${oppPct < 30 ? 'low' : ''}" style="width:${oppPct}%"></div></div>
         </div>
       </div>
-      <div class="pvp-log">${pvpState.locked ? '⏳ Đang chờ đối thủ chọn...' : (room.lastLog || 'Chọn 1 hành động!')}</div>
+      <div class="pvp-log">${pvpState.locked ? '⏳ Waiting for opponent...' : (room.lastLog || 'Choose 1 action!')}</div>
       <div class="pvp-actions" id="pvp-actions-grid">
-        <button class="pvp-btn" data-type="attack" ${pvpState.locked ? 'disabled' : ''}>⚡ Tấn công</button>
-        <button class="pvp-btn green" data-type="potion" ${pvpState.locked ? 'disabled' : ''}>🧪 Hồi +35 HP</button>
+        <button class="pvp-btn" data-type="attack" ${pvpState.locked ? 'disabled' : ''}>⚡ Attack</button>
+        <button class="pvp-btn green" data-type="potion" ${pvpState.locked ? 'disabled' : ''}>🧪 Heal +35 HP</button>
       </div>`;
     box.querySelector('#pvp-leave-btn').onclick = () => pvpLeaveRoom(room);
     box.querySelectorAll('#pvp-actions-grid button').forEach(btn => {
@@ -2234,11 +2259,11 @@ const App = (() => {
       if (act.type === 'attack') {
         const dmg = Math.max(8, Math.round(atk.atk * 1.1 - def.def * 0.4 + Math.random() * 10));
         def.hp = Math.max(0, def.hp - dmg);
-        logs.push(`${atk.name} gây ${dmg} ST`);
+        logs.push(`${atk.name} dealt ${dmg} DMG`);
       } else {
         const heal = Math.min(atk.maxHp - atk.hp, 35);
         atk.hp += heal;
-        logs.push(`${atk.name} hồi +${heal} HP`);
+        logs.push(`${atk.name} restored +${heal} HP`);
       }
     }
     let status = 'active', winnerUid = null;
@@ -2253,7 +2278,7 @@ const App = (() => {
   }
 
   async function pvpLeaveRoom(room) {
-    try { await db.collection('pvp_rooms').doc(room.roomId).update({ status: 'cancelled', lastLog: 'Một người chơi đã rời trận.', updatedAt: Date.now() }); } catch (e) {}
+    try { await db.collection('pvp_rooms').doc(room.roomId).update({ status: 'cancelled', lastLog: 'A player left the match.', updatedAt: Date.now() }); } catch (e) {}
     pvpCloseArena();
   }
 
@@ -2262,6 +2287,7 @@ const App = (() => {
     pvpState = { roomId: null, myRole: null, locked: false, resolving: false };
     document.getElementById('pvp-arena-modal')?.remove();
   }
+
   window.addEventListener('DOMContentLoaded', init);
 
   return {
@@ -2274,6 +2300,7 @@ const App = (() => {
     buyConsumable, buyRelic, buyOrEquipFrame, startPvPBattle, addFriendById, openTradeModal, confirmTrade,
     openTeacherPinLogin, verifyTeacherPin, exitTeacherDashboard, showTeacherTab,
     openTeacherGiftModal, toggleGiftFields, teacherSendGift, teacherUploadMapQuestions,
-    teacherApprove, teacherDeleteUser, teacherAddQuestion, teacherTriggerBoss, teacherSaveVisuals, pvpInitListener, pvpChallengeFriend
+    teacherApprove, teacherDeleteUser, teacherAddQuestion, teacherTriggerBoss, teacherSaveVisuals,
+    pvpInitListener, pvpChallengeFriend
   };
 })();
