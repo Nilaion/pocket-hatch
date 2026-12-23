@@ -843,20 +843,26 @@
         obs.observe(el, { childList: true, characterData: true, subtree: true });
       }
 
-      // 2) Theo dõi bảng thông báo #battle-log để tự kích hoạt FX khi thấy "<Pet> used <Skill>"
+    // 2) Theo dõi #battle-log thông minh: cứ thấy tên skill xuất hiện là bắn hiệu ứng ngay
       function observeBattleLog() {
         const log = document.getElementById('battle-log');
         if (!log) return;
+        let lastLogText = '';
+
         const obs = new MutationObserver(() => {
           const text = (log.textContent || '').trim();
-          const mEnemy = text.match(/^The foe\s+(.+?)\s+used\s+([A-Za-z\s\-]+?)(?:[!.]|$)/i);
-          if (mEnemy) {
-            playSkillVisual('enemy', mEnemy[2].trim());
-            return;
-          }
-          const mPlayer = text.match(/^(.+?)\s+used\s+([A-Za-z\s\-]+?)(?:[!.]|$)/i);
-          if (mPlayer) {
-            playSkillVisual('player', mPlayer[2].trim());
+          if (!text || text === lastLogText) return;
+          lastLogText = text;
+
+          const lower = text.toLowerCase();
+          // Tìm xem trong dòng thông báo có chứa tên skill nào trong 72 skill không
+          const matchedSkill = Object.keys(SKILL_FX_MAP).find(k =>
+            lower.includes(k.toLowerCase())
+          );
+
+          if (matchedSkill) {
+            const isEnemy = lower.startsWith('the foe') || lower.includes('enemy') || lower.includes('wild ');
+            playSkillVisual(isEnemy ? 'enemy' : 'player', matchedSkill);
           }
         });
         obs.observe(log, { childList: true, characterData: true, subtree: true });
