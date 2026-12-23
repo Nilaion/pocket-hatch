@@ -206,7 +206,11 @@ const App = (() => {
         auth = firebase.auth();
         db = firebase.firestore();
         isFirebaseOnline = true;
-      }
+    auth.getRedirectResult().then(res => {
+          if (res && res.user) {
+            handleSignedInEmail(res.user.email, res.user.displayName);
+          }
+        }).catch(() => {});  }
     } catch (e) { console.warn('Firebase init skipped:', e); }
 
     const ind = document.getElementById('mode-indicator');
@@ -230,19 +234,28 @@ const App = (() => {
   }
 
   // ---------------- AUTH & REGISTRATION ----------------
-  async function loginWithGoogle() {
+ async function loginWithGoogle() {
     SoundFX.unlock();
     SoundFX.click();
     if (!isFirebaseOnline) {
-      toast('Firebase keys not configured yet — logging in with Demo Student Gmail below!');
+      toast('Firebase keys not configured yet – logging in with Demo Student Gmail below!');
       return loginDemoStudent();
     }
+    const provider = new firebase.auth.GoogleAuthProvider();
+    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
     try {
-      const provider = new firebase.auth.GoogleAuthProvider();
+      if (isMobile) {
+        await auth.signInWithRedirect(provider);
+        return;
+      }
       const res = await auth.signInWithPopup(provider);
       await handleSignedInEmail(res.user.email, res.user.displayName);
     } catch (e) {
-      toast('Google Sign-In failed: ' + e.message);
+      try {
+        await auth.signInWithRedirect(provider);
+      } catch (err) {
+        toast('Google Sign-In failed: ' + err.message);
+      }
     }
   }
 
