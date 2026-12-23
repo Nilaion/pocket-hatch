@@ -602,6 +602,45 @@
       80%  { opacity: 1; transform: translate(-50%, -36px) scale(1); }
       100% { opacity: 0; transform: translate(-50%, -54px) scale(0.9); }
     }
+    /* PRO SVG VFX ANIMATIONS */
+    .fx-svg-wrap {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 9999;
+      filter: drop-shadow(0 0 12px currentColor);
+    }
+    .fx-slash-anim {
+      animation: fxSlash 0.45s cubic-bezier(.1,.9,.2,1) forwards;
+    }
+    @keyframes fxSlash {
+      0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.3) rotate(-35deg); }
+      35%  { opacity: 1; transform: translate(-50%, -50%) scale(1.25) rotate(0deg); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.6) rotate(15deg); }
+    }
+    .fx-bite-anim {
+      animation: fxBite 0.48s ease-in-out forwards;
+    }
+    @keyframes fxBite {
+      0%   { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
+      30%  { opacity: 1; transform: translate(-50%, -50%) scale(0.95); }
+      55%  { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(0.75); }
+    }
+    .fx-ring-anim {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 4px solid currentColor;
+      position: absolute;
+      transform: translate(-50%, -50%);
+      animation: fxRingExpand 0.55s ease-out forwards;
+      box-shadow: 0 0 18px currentColor, inset 0 0 12px currentColor;
+    }
+    @keyframes fxRingExpand {
+      0%   { opacity: 1; transform: translate(-50%, -50%) scale(0.4); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(5.2); }
+    }
   </style>
 
   <script>
@@ -753,58 +792,133 @@
         if (log && msg) log.textContent = msg;
       }
 
+      function getVfxSvg(type, color) {
+        switch (type) {
+          case 'slash': // Cào / chém / bóng tối
+            return `<svg width="110" height="110" viewBox="0 0 100 100" fill="none">
+              <path d="M15 85 L85 15" stroke="${color}" stroke-width="10" stroke-linecap="round"/>
+              <path d="M30 90 L90 30" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+              <path d="M10 65 L65 10" stroke="${color}" stroke-width="6" stroke-linecap="round"/>
+            </svg>`;
+          case 'bite': // Hàm răng cắn
+            return `<svg width="120" height="100" viewBox="0 0 120 100" fill="none">
+              <path d="M15 35 L30 58 L45 35 L60 62 L75 35 L90 58 L105 35" stroke="#fff" stroke-width="8" stroke-linejoin="round" fill="${color}"/>
+              <path d="M15 70 L30 47 L45 70 L60 43 L75 70 L90 47 L105 70" stroke="#fff" stroke-width="8" stroke-linejoin="round" fill="${color}"/>
+            </svg>`;
+          case 'fist': // Đấm uy lực
+            return `<svg width="105" height="105" viewBox="0 0 100 100" fill="none">
+              <circle cx="50" cy="50" r="34" fill="${color}" stroke="#fff" stroke-width="4"/>
+              <path d="M30 46 H70 M38 34 V56 M50 32 V56 M62 34 V56" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+              <path d="M22 22 L10 10 M78 22 L90 10 M22 78 L10 90 M78 78 L90 90" stroke="${color}" stroke-width="5" stroke-linecap="round"/>
+            </svg>`;
+          case 'fire': // Cầu lửa / tia lửa
+            return `<svg width="96" height="96" viewBox="0 0 100 100" fill="none">
+              <path d="M50 8 C62 28 84 42 78 68 C73 86 58 94 50 94 C42 94 27 86 22 68 C16 42 38 28 50 8Z" fill="${color}"/>
+              <path d="M50 30 C58 44 68 54 64 70 C61 80 54 84 50 84 C46 84 39 80 36 70 C32 54 42 44 50 30Z" fill="#fde047"/>
+            </svg>`;
+          case 'water': // Sóng / thủy kích
+            return `<svg width="96" height="96" viewBox="0 0 100 100" fill="none">
+              <path d="M50 10 C68 38 82 55 82 70 C82 86 68 94 50 94 C32 94 18 86 18 70 C18 55 32 38 50 10Z" fill="${color}" stroke="#e0f2fe" stroke-width="3"/>
+              <circle cx="38" cy="64" r="7" fill="#e0f2fe" opacity="0.8"/>
+            </svg>`;
+          case 'ice': // Mảnh băng sắc nhọn
+            return `<svg width="96" height="96" viewBox="0 0 100 100" fill="none">
+              <polygon points="50,6 68,50 50,94 32,50" fill="${color}" stroke="#fff" stroke-width="3"/>
+              <polygon points="6,50 50,34 94,50 50,66" fill="#bae6fd" opacity="0.85"/>
+            </svg>`;
+          case 'electric': // Tia sét giáng xuống
+            return `<svg width="96" height="120" viewBox="0 0 100 120" fill="none">
+              <polygon points="58,4 20,64 48,64 38,116 82,52 52,52" fill="#facc15" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+            </svg>`;
+          case 'grass': // Lưỡi lá / dây leo
+            return `<svg width="96" height="96" viewBox="0 0 100 100" fill="none">
+              <path d="M16 84 C16 40 46 16 86 14 C84 54 60 84 16 84Z" fill="${color}" stroke="#dcfce7" stroke-width="3"/>
+              <path d="M22 78 Q52 48 80 20" stroke="#dcfce7" stroke-width="4" stroke-linecap="round"/>
+            </svg>`;
+          default: // Hào quang năng lượng / sao
+            return `<svg width="96" height="96" viewBox="0 0 100 100" fill="none">
+              <polygon points="50,6 61,39 95,50 61,61 50,94 39,61 5,50 39,39" fill="${color}" stroke="#fff" stroke-width="3"/>
+            </svg>`;
+        }
+      }
+
       function playSkillVisual(attackerSide, skillName) {
         const layer = ensureFxLayer();
         if (!layer) return;
-        const fx = SKILL_FX_MAP[skillName] || { el: 'normal', act: 'shot', icon: '✨', burst: '💥' };
+
+        // Tự động nhận diện loại chiêu & màu sắc phát sáng
+        const n = String(skillName || '').toLowerCase();
+        let vfx = { type: 'star', color: '#38bdf8', el: 'normal', act: 'shot' };
+        if (/fang|bite|jaw|chomp|crunch/.test(n)) vfx = { type: 'bite', color: '#a855f7', el: 'dark', act: 'bite' };
+        else if (/claw|slash|scratch|swipe|blade|razor|cut/.test(n)) vfx = { type: 'slash', color: '#f43f5e', el: 'dark', act: 'claw' };
+        else if (/punch|fist|palm|bash|slam|strike|crush/.test(n)) vfx = { type: 'fist', color: '#f97316', el: 'fighting', act: 'punch' };
+        else if (/fire|flame|ember|inferno|blaze|burn|lava|flare/.test(n)) vfx = { type: 'fire', color: '#ef4444', el: 'fire', act: 'shot' };
+        else if (/water|aqua|bubble|wave|tide|tsunami|whirlpool|mist/.test(n)) vfx = { type: 'water', color: '#0ea5e9', el: 'water', act: 'shot' };
+        else if (/ice|frost|snow|blizzard|glaci|freeze|zero|crystal/.test(n)) vfx = { type: 'ice', color: '#22d3ee', el: 'ice', act: 'shot' };
+        else if (/volt|zap|thunder|lightning|spark|shock|electr|storm/.test(n)) vfx = { type: 'electric', color: '#facc15', el: 'electric', act: 'dive' };
+        else if (/vine|leaf|petal|seed|forest|emerald|flora|grass|bloom|pollen/.test(n)) vfx = { type: 'grass', color: '#22c55e', el: 'grass', act: 'shot' };
+        else if (/poison|toxic|venom|acid|plague|spore/.test(n)) vfx = { type: 'water', color: '#a855f7', el: 'poison', act: 'shot' };
+        else if (/dragon|drake|breath|roar|aether/.test(n)) vfx = { type: 'fire', color: '#10b981', el: 'dragon', act: 'shot' };
+        else if (/star|lunar|moon|astral|cosmos|celestial|prism|fairy|light|gleam/.test(n)) vfx = { type: 'star', color: '#e879f9', el: 'fairy', act: 'shot' };
+        else if (/heal|cure|repair|bless|purify|shield|guard|armor|veil|domain|cloak/.test(n)) vfx = { type: 'star', color: '#4ade80', el: 'fairy', act: 'heal' };
+
         const atkImg = document.getElementById(attackerSide === 'player' ? 'b-p-img' : 'b-e-img');
         const defSide = attackerSide === 'player' ? 'enemy' : 'player';
         const defImg = document.getElementById(defSide === 'player' ? 'b-p-img' : 'b-e-img');
 
-        // Phát âm thanh theo hệ/loại chiêu
         if (window.SoundFX && typeof window.SoundFX.playSkill === 'function') {
-          window.SoundFX.playSkill(fx.el, fx.act);
+          window.SoundFX.playSkill(vfx.el, vfx.act);
         }
 
         // Chuyển động Pet tung chiêu
-        if (fx.act === 'spin') triggerAnim(atkImg, 'pet-anim-spin', 600);
-        else if (fx.act === 'dive') triggerAnim(atkImg, 'pet-anim-dive', 650);
-        else if (fx.act === 'heal' || fx.act === 'buff') triggerAnim(atkImg, 'pet-anim-heal-glow', 700);
+        if (vfx.act === 'heal') triggerAnim(atkImg, 'pet-anim-heal-glow', 700);
+        else if (vfx.act === 'dive') triggerAnim(atkImg, 'pet-anim-dive', 650);
         else triggerAnim(atkImg, attackerSide === 'player' ? 'pet-anim-lunge-player' : 'pet-anim-lunge-enemy', 480);
 
         const from = getImgCenter(attackerSide === 'player' ? 'b-p-img' : 'b-e-img');
-        const to = (fx.act === 'heal' || fx.act === 'buff') ? from : getImgCenter(defSide === 'player' ? 'b-p-img' : 'b-e-img');
+        const to = vfx.act === 'heal' ? from : getImgCenter(defSide === 'player' ? 'b-p-img' : 'b-e-img');
 
-        // Đạn / hiệu ứng nguyên tố bay tới mục tiêu
-        if (fx.act === 'shot' || fx.act === 'lunge' || fx.act === 'dive' || fx.act === 'spin') {
-          const p = document.createElement('div');
-          p.className = 'fx-projectile';
-          p.textContent = fx.icon;
-          p.style.left = from.x + 'px';
-          p.style.top = from.y + 'px';
-          layer.appendChild(p);
+        // Hiệu ứng bay (cho chiêu bắn / chưởng)
+        if (vfx.act === 'shot' || vfx.act === 'dive') {
+          const proj = document.createElement('div');
+          proj.className = 'fx-svg-wrap';
+          proj.style.color = vfx.color;
+          proj.style.left = from.x + 'px';
+          proj.style.top = from.y + 'px';
+          proj.style.transition = 'left 0.38s cubic-bezier(.2,.7,.3,1), top 0.38s cubic-bezier(.2,.7,.3,1), transform 0.38s ease';
+          proj.innerHTML = getVfxSvg(vfx.type, vfx.color);
+          layer.appendChild(proj);
           requestAnimationFrame(() => {
-            p.style.left = to.x + 'px';
-            p.style.top = to.y + 'px';
-            p.style.transform = 'translate(-50%, -50%) scale(1.3)';
+            proj.style.left = to.x + 'px';
+            proj.style.top = to.y + 'px';
+            proj.style.transform = 'translate(-50%, -50%) scale(1.18)';
           });
-          setTimeout(() => p.remove(), 460);
+          setTimeout(() => proj.remove(), 420);
         }
 
-        // Hiệu ứng trúng chiêu (cắn, đấm, cào, nổ nguyên tố) + rung giật Pet
+        // Hiệu ứng nổ / chém / cắn / vòng sóng năng lượng tại mục tiêu
         setTimeout(() => {
-          const b = document.createElement('div');
-          b.className = 'fx-burst';
-          b.textContent = fx.burst || fx.icon;
-          b.style.left = to.x + 'px';
-          b.style.top = to.y + 'px';
-          layer.appendChild(b);
-          setTimeout(() => b.remove(), 680);
+          const hit = document.createElement('div');
+          hit.className = 'fx-svg-wrap ' + (vfx.type === 'bite' ? 'fx-bite-anim' : 'fx-slash-anim');
+          hit.style.color = vfx.color;
+          hit.style.left = to.x + 'px';
+          hit.style.top = to.y + 'px';
+          hit.innerHTML = getVfxSvg(vfx.type, vfx.color);
+          layer.appendChild(hit);
+          setTimeout(() => hit.remove(), 520);
 
-          if (fx.act !== 'heal' && fx.act !== 'buff') {
+          const ring = document.createElement('div');
+          ring.className = 'fx-ring-anim';
+          ring.style.color = vfx.color;
+          ring.style.left = to.x + 'px';
+          ring.style.top = to.y + 'px';
+          layer.appendChild(ring);
+          setTimeout(() => ring.remove(), 580);
+
+          if (vfx.act !== 'heal') {
             triggerAnim(defImg, 'pet-anim-shake-hit', 520);
           }
-        }, 280);
+        }, vfx.act === 'shot' || vfx.act === 'dive' ? 280 : 120);
       }
 
       // 1) Tự động theo dõi HP thay đổi để hiển thị -XXHP (đỏ) / +XXHP (xanh) & thông báo fainted
