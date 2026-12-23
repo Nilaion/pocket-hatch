@@ -495,5 +495,434 @@
   <script src="data.js"></script>
   <script src="questions.js"></script>
   <script src="app.js"></script>
+  <!-- ==================== BATTLE FX & LOG ENHANCEMENT PATCH ==================== -->
+  <style>
+    /* Layer hiển thị hiệu ứng chiêu & số HP nổi */
+    #battle-fx-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 25;
+    }
+
+    /* Chuyển động của Pet theo mô tả chiêu */
+    .pet-anim-lunge-player { animation: petLungePlayer 0.45s cubic-bezier(.25,.8,.25,1); }
+    .pet-anim-lunge-enemy  { animation: petLungeEnemy 0.45s cubic-bezier(.25,.8,.25,1); }
+    .pet-anim-jump         { animation: petJump 0.55s ease-in-out; }
+    .pet-anim-spin         { animation: petSpin 0.55s ease-in-out; }
+    .pet-anim-dive         { animation: petDive 0.6s cubic-bezier(.2,.8,.2,1); }
+    .pet-anim-shake-hit    { animation: petHitShake 0.48s linear; filter: brightness(1.8) saturate(1.6) drop-shadow(0 0 12px #ef4444) !important; }
+    .pet-anim-heal-glow    { animation: petHealGlow 0.7s ease-in-out; }
+
+    @keyframes petLungePlayer {
+      0% { transform: translate(0, 0) scale(1); }
+      35% { transform: translate(-10px, 6px) scale(0.96); }
+      65% { transform: translate(48px, -28px) scale(1.12); }
+      100% { transform: translate(0, 0) scale(1); }
+    }
+    @keyframes petLungeEnemy {
+      0% { transform: translate(0, 0) scale(1); }
+      35% { transform: translate(10px, -6px) scale(0.96); }
+      65% { transform: translate(-48px, 28px) scale(1.12); }
+      100% { transform: translate(0, 0) scale(1); }
+    }
+    @keyframes petJump {
+      0%, 100% { transform: translateY(0) scale(1); }
+      40% { transform: translateY(-28px) scale(1.08); }
+      70% { transform: translateY(4px) scale(0.96); }
+    }
+    @keyframes petSpin {
+      0% { transform: rotate(0deg) scale(1); }
+      50% { transform: rotate(360deg) scale(1.12); }
+      100% { transform: rotate(720deg) scale(1); }
+    }
+    @keyframes petDive {
+      0% { transform: translateY(0) scale(1); }
+      35% { transform: translateY(-38px) scale(0.92); }
+      70% { transform: translate(24px, 12px) scale(1.16); }
+      100% { transform: translate(0, 0) scale(1); }
+    }
+    @keyframes petHitShake {
+      0%, 100% { transform: translateX(0); }
+      15% { transform: translateX(-10px) rotate(-3deg); }
+      30% { transform: translateX(10px) rotate(3deg); }
+      45% { transform: translateX(-8px) rotate(-2deg); }
+      60% { transform: translateX(8px) rotate(2deg); }
+      75% { transform: translateX(-4px); }
+      90% { transform: translateX(4px); }
+    }
+    @keyframes petHealGlow {
+      0%, 100% { filter: drop-shadow(0 0 0 rgba(34,197,94,0)); transform: scale(1); }
+      50% { filter: drop-shadow(0 0 18px rgba(34,197,94,0.95)); transform: scale(1.08); }
+    }
+
+    /* Hiệu ứng chiêu bắn/bay/xuất hiện tại mục tiêu */
+    .fx-projectile {
+      position: absolute;
+      font-size: 2.2rem;
+      line-height: 1;
+      transform: translate(-50%, -50%);
+      filter: drop-shadow(0 0 10px rgba(255,255,255,0.75));
+      transition: left 0.42s cubic-bezier(.22,.61,.36,1), top 0.42s cubic-bezier(.22,.61,.36,1), transform 0.42s ease, opacity 0.2s ease;
+    }
+    .fx-burst {
+      position: absolute;
+      font-size: 3.1rem;
+      line-height: 1;
+      transform: translate(-50%, -50%) scale(0.4);
+      animation: fxBurstPop 0.65s ease-out forwards;
+      filter: drop-shadow(0 0 14px rgba(255,255,255,0.85));
+    }
+    @keyframes fxBurstPop {
+      0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotate(-12deg); }
+      35%  { opacity: 1; transform: translate(-50%, -50%) scale(1.25) rotate(6deg); }
+      75%  { opacity: 1; transform: translate(-50%, -50%) scale(1.05) rotate(0deg); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.45); }
+    }
+
+    /* Số HP mất (đỏ) / hồi (xanh) bay lên */
+    .fx-float-hp {
+      position: absolute;
+      font-weight: 900;
+      font-size: 1.45rem;
+      letter-spacing: 0.02em;
+      transform: translate(-50%, -50%);
+      animation: fxFloatUp 1.15s ease-out forwards;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.9), 0 0 2px #000;
+      white-space: nowrap;
+      z-index: 30;
+    }
+    .fx-hp-loss { color: #ff3b30; }
+    .fx-hp-gain { color: #22c55e; }
+
+    @keyframes fxFloatUp {
+      0%   { opacity: 0; transform: translate(-50%, 8px) scale(0.8); }
+      20%  { opacity: 1; transform: translate(-50%, -12px) scale(1.18); }
+      80%  { opacity: 1; transform: translate(-50%, -36px) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -54px) scale(0.9); }
+    }
+  </style>
+
+  <script>
+    (function () {
+      // Ánh xạ bộ kỹ năng 18 hệ theo So_Tay_Thiet_Ke_Pet_18_He-v2.docx
+      const SKILL_FX_MAP = {
+        // Normal
+        'Playful Pounce': { el: 'normal', act: 'lunge', icon: '🐾', burst: '💥' },
+        'Loyal Bark': { el: 'normal', act: 'buff', icon: '📢', burst: '✨' },
+        'Brave Charge': { el: 'normal', act: 'lunge', icon: '💨', burst: '💥' },
+        'Golden Aura': { el: 'normal', act: 'buff', icon: '🌟', burst: '✨' },
+        // Fire
+        'Ember Spark': { el: 'fire', act: 'shot', icon: '🔥', burst: '💥' },
+        'Flame Ring': { el: 'fire', act: 'buff', icon: '🔥', burst: '⭕' },
+        'Blazing Combo': { el: 'fire', act: 'lunge', icon: '🔥', burst: '🔥' },
+        'Inferno Tails': { el: 'fire', act: 'shot', icon: '🔥', burst: '🌋' },
+        // Water
+        'Bubble Burst': { el: 'water', act: 'shot', icon: '🫧', burst: '💦' },
+        'Tidal Mist': { el: 'water', act: 'heal', icon: '💧', burst: '✨' },
+        'Whirlpool Surge': { el: 'water', act: 'spin', icon: '🌀', burst: '🌊' },
+        'Abyssal Tsunami': { el: 'water', act: 'shot', icon: '🌊', burst: '💦' },
+        // Grass
+        'Vine Drain': { el: 'grass', act: 'shot', icon: '🌿', burst: '🍃' },
+        'Soothing Pollen': { el: 'grass', act: 'heal', icon: '🌼', burst: '💚' },
+        'Petal Storm': { el: 'grass', act: 'shot', icon: '🌸', burst: '🍃' },
+        'Forest Blessing': { el: 'grass', act: 'heal', icon: '🌳', burst: '✨' },
+        // Electric
+        'Quick Zap': { el: 'electric', act: 'lunge', icon: '⚡', burst: '⚡' },
+        'High Voltage': { el: 'electric', act: 'buff', icon: '⚡', burst: '🔋' },
+        'Volt Rush': { el: 'electric', act: 'lunge', icon: '⚡', burst: '💥' },
+        'Thunderbolt Strike': { el: 'electric', act: 'dive', icon: '⛈️', burst: '⚡' },
+        // Ice
+        'Ice Shard': { el: 'ice', act: 'shot', icon: '❄️', burst: '🧊' },
+        'Frost Armor': { el: 'ice', act: 'buff', icon: '🛡️', burst: '❄️' },
+        'Blizzard Fang': { el: 'ice', act: 'bite', icon: '🦷', burst: '❄️' },
+        'Absolute Zero': { el: 'ice', act: 'shot', icon: '🧊', burst: '❄️' },
+        // Fighting
+        'Double Palm': { el: 'fighting', act: 'punch', icon: '✋', burst: '💥' },
+        'Iron Focus': { el: 'fighting', act: 'buff', icon: '🔥', burst: '💪' },
+        'Guard Breaker': { el: 'fighting', act: 'punch', icon: '👊', burst: '💢' },
+        'Dragon Fist': { el: 'fighting', act: 'punch', icon: '👊', burst: '🐉' },
+        // Poison
+        'Toxic Spore': { el: 'poison', act: 'shot', icon: '☠️', burst: '🟣' },
+        'Corrosive Mist': { el: 'poison', act: 'shot', icon: '💨', burst: '☠️' },
+        'Venom Burst': { el: 'poison', act: 'shot', icon: '🧪', burst: '💜' },
+        'Plague Swamp': { el: 'poison', act: 'shot', icon: '☣️', burst: '🟣' },
+        // Ground
+        'Mud Bash': { el: 'ground', act: 'lunge', icon: '🪨', burst: '🤎' },
+        'Burrow Guard': { el: 'ground', act: 'buff', icon: '🛡️', burst: '🪨' },
+        'Quake Claw': { el: 'ground', act: 'claw', icon: '🐾', burst: '🌋' },
+        'Tectonic Split': { el: 'ground', act: 'lunge', icon: '🌋', burst: '💥' },
+        // Flying
+        'Wind Dash': { el: 'flying', act: 'lunge', icon: '💨', burst: '🪶' },
+        'Tailwind': { el: 'flying', act: 'buff', icon: '🌬️', burst: '✨' },
+        'Feather Cyclone': { el: 'flying', act: 'spin', icon: '🌪️', burst: '🪶' },
+        'Sky Dive': { el: 'flying', act: 'dive', icon: '🦅', burst: '💥' },
+        // Psychic
+        'Mind Wave': { el: 'psychic', act: 'shot', icon: '🔮', burst: '💫' },
+        'Future Sight': { el: 'psychic', act: 'buff', icon: '👁️', burst: '✨' },
+        'Spiral Illusion': { el: 'psychic', act: 'spin', icon: '🌀', burst: '🔮' },
+        'Astral Nova': { el: 'psychic', act: 'shot', icon: '🌌', burst: '💥' },
+        // Bug
+        'Silk Snare': { el: 'bug', act: 'shot', icon: '🕸️', burst: '🧵' },
+        'Flutter Dance': { el: 'bug', act: 'spin', icon: '🦋', burst: '✨' },
+        'Mystic Dust': { el: 'bug', act: 'shot', icon: '✨', burst: '🟣' },
+        'Prism Storm': { el: 'bug', act: 'shot', icon: '🌈', burst: '💥' },
+        // Rock
+        'Crystal Toss': { el: 'rock', act: 'shot', icon: '💎', burst: '🪨' },
+        'Diamond Shell': { el: 'rock', act: 'buff', icon: '💎', burst: '🛡️' },
+        'Boulder Crush': { el: 'rock', act: 'spin', icon: '🪨', burst: '💥' },
+        'Meteor Fall': { el: 'rock', act: 'dive', icon: '☄️', burst: '💥' },
+        // Ghost
+        'Shadow Sneak': { el: 'ghost', act: 'lunge', icon: '👻', burst: '🌑' },
+        'Phantom Veil': { el: 'ghost', act: 'buff', icon: '🌫️', burst: '👻' },
+        'Soul Curse': { el: 'ghost', act: 'shot', icon: '🕯️', burst: '💀' },
+        'Spirit Requiem': { el: 'ghost', act: 'shot', icon: '👻', burst: '💜' },
+        // Dragon
+        'Dragon Claw': { el: 'dragon', act: 'claw', icon: '🐾', burst: '🟢' },
+        'Emerald Scales': { el: 'dragon', act: 'buff', icon: '🛡️', burst: '💚' },
+        'Dragon Breath': { el: 'dragon', act: 'shot', icon: '🐉', burst: '🔥' },
+        'Sovereign Roar': { el: 'dragon', act: 'shot', icon: '📣', burst: '🐉' },
+        // Dark
+        'Crescent Claw': { el: 'dark', act: 'claw', icon: '🌙', burst: '⚔️' },
+        'Night Cloak': { el: 'dark', act: 'buff', icon: '🌑', burst: '✨' },
+        'Ambush Strike': { el: 'dark', act: 'lunge', icon: '🗡️', burst: '💥' },
+        'Eclipse Fang': { el: 'dark', act: 'bite', icon: '🦷', burst: '🌑' },
+        // Steel
+        'Alloy Bite': { el: 'steel', act: 'bite', icon: '🦷', burst: '⚙️' },
+        'Auto-Repair': { el: 'steel', act: 'heal', icon: '🔧', burst: '💚' },
+        'Pulse Cannon': { el: 'steel', act: 'shot', icon: '🔵', burst: '💥' },
+        'Steel Fortress': { el: 'steel', act: 'lunge', icon: '🛡️', burst: '⚙️' },
+        // Fairy
+        'Fairy Dust': { el: 'fairy', act: 'shot', icon: '✨', burst: '💖' },
+        'Purify Song': { el: 'fairy', act: 'heal', icon: '🎵', burst: '💚' },
+        'Moonlight Gleam': { el: 'fairy', act: 'shot', icon: '🌙', burst: '✨' },
+        'Starlight Miracle': { el: 'fairy', act: 'shot', icon: '🌠', burst: '💖' }
+      };
+
+      function ensureFxLayer() {
+        const stage = document.getElementById('battle-stage');
+        if (!stage) return null;
+        if (getComputedStyle(stage).position === 'static') stage.style.position = 'relative';
+        let layer = document.getElementById('battle-fx-layer');
+        if (!layer) {
+          layer = document.createElement('div');
+          layer.id = 'battle-fx-layer';
+          stage.appendChild(layer);
+        }
+        return layer;
+      }
+
+      function getImgCenter(imgId) {
+        const stage = document.getElementById('battle-stage');
+        const img = document.getElementById(imgId);
+        if (!stage || !img) return { x: 140, y: 120 };
+        const sr = stage.getBoundingClientRect();
+        const ir = img.getBoundingClientRect();
+        return {
+          x: ir.left - sr.left + ir.width / 2,
+          y: ir.top - sr.top + ir.height / 2
+        };
+      }
+
+      function triggerAnim(el, cls, ms = 550) {
+        if (!el) return;
+        el.classList.remove(cls);
+        void el.offsetWidth;
+        el.classList.add(cls);
+        setTimeout(() => el.classList.remove(cls), ms);
+      }
+
+      function showFloatHP(side, delta) {
+        const layer = ensureFxLayer();
+        if (!layer || !delta) return;
+        const pos = getImgCenter(side === 'player' ? 'b-p-img' : 'b-e-img');
+        const tag = document.createElement('div');
+        tag.className = 'fx-float-hp ' + (delta > 0 ? 'fx-hp-gain' : 'fx-hp-loss');
+        tag.textContent = (delta > 0 ? '+' : '') + delta + 'HP';
+        tag.style.left = pos.x + 'px';
+        tag.style.top = (pos.y - 26) + 'px';
+        layer.appendChild(tag);
+        setTimeout(() => tag.remove(), 1200);
+      }
+
+      function parseHP(text) {
+        const m = String(text || '').match(/(\d+)\s*\/\s*(\d+)/);
+        return m ? { cur: parseInt(m[1], 10), max: parseInt(m[2], 10) } : null;
+      }
+
+      function setBattleLog(msg) {
+        const log = document.getElementById('battle-log');
+        if (log && msg) log.textContent = msg;
+      }
+
+      function playSkillVisual(attackerSide, skillName) {
+        const layer = ensureFxLayer();
+        if (!layer) return;
+        const fx = SKILL_FX_MAP[skillName] || { el: 'normal', act: 'shot', icon: '✨', burst: '💥' };
+        const atkImg = document.getElementById(attackerSide === 'player' ? 'b-p-img' : 'b-e-img');
+        const defSide = attackerSide === 'player' ? 'enemy' : 'player';
+        const defImg = document.getElementById(defSide === 'player' ? 'b-p-img' : 'b-e-img');
+
+        // Phát âm thanh theo hệ/loại chiêu
+        if (window.SoundFX && typeof window.SoundFX.playSkill === 'function') {
+          window.SoundFX.playSkill(fx.el, fx.act);
+        }
+
+        // Chuyển động Pet tung chiêu
+        if (fx.act === 'spin') triggerAnim(atkImg, 'pet-anim-spin', 600);
+        else if (fx.act === 'dive') triggerAnim(atkImg, 'pet-anim-dive', 650);
+        else if (fx.act === 'heal' || fx.act === 'buff') triggerAnim(atkImg, 'pet-anim-heal-glow', 700);
+        else triggerAnim(atkImg, attackerSide === 'player' ? 'pet-anim-lunge-player' : 'pet-anim-lunge-enemy', 480);
+
+        const from = getImgCenter(attackerSide === 'player' ? 'b-p-img' : 'b-e-img');
+        const to = (fx.act === 'heal' || fx.act === 'buff') ? from : getImgCenter(defSide === 'player' ? 'b-p-img' : 'b-e-img');
+
+        // Đạn / hiệu ứng nguyên tố bay tới mục tiêu
+        if (fx.act === 'shot' || fx.act === 'lunge' || fx.act === 'dive' || fx.act === 'spin') {
+          const p = document.createElement('div');
+          p.className = 'fx-projectile';
+          p.textContent = fx.icon;
+          p.style.left = from.x + 'px';
+          p.style.top = from.y + 'px';
+          layer.appendChild(p);
+          requestAnimationFrame(() => {
+            p.style.left = to.x + 'px';
+            p.style.top = to.y + 'px';
+            p.style.transform = 'translate(-50%, -50%) scale(1.3)';
+          });
+          setTimeout(() => p.remove(), 460);
+        }
+
+        // Hiệu ứng trúng chiêu (cắn, đấm, cào, nổ nguyên tố) + rung giật Pet
+        setTimeout(() => {
+          const b = document.createElement('div');
+          b.className = 'fx-burst';
+          b.textContent = fx.burst || fx.icon;
+          b.style.left = to.x + 'px';
+          b.style.top = to.y + 'px';
+          layer.appendChild(b);
+          setTimeout(() => b.remove(), 680);
+
+          if (fx.act !== 'heal' && fx.act !== 'buff') {
+            triggerAnim(defImg, 'pet-anim-shake-hit', 520);
+          }
+        }, 280);
+      }
+
+      // 1) Tự động theo dõi HP thay đổi để hiển thị -XXHP (đỏ) / +XXHP (xanh) & thông báo fainted
+      let lastPlayerHP = null;
+      let lastEnemyHP = null;
+
+      function observeHP(textId, side, nameId) {
+        const el = document.getElementById(textId);
+        if (!el) return;
+        const obs = new MutationObserver(() => {
+          const hp = parseHP(el.textContent);
+          if (!hp) return;
+          const prev = side === 'player' ? lastPlayerHP : lastEnemyHP;
+          if (prev !== null && prev !== hp.cur) {
+            const delta = hp.cur - prev;
+            if (Math.abs(delta) > 0 && Math.abs(delta) < 9999) {
+              showFloatHP(side, delta);
+              if (delta < 0) {
+                triggerAnim(document.getElementById(side === 'player' ? 'b-p-img' : 'b-e-img'), 'pet-anim-shake-hit', 480);
+              } else {
+                triggerAnim(document.getElementById(side === 'player' ? 'b-p-img' : 'b-e-img'), 'pet-anim-heal-glow', 650);
+              }
+            }
+            if (hp.cur === 0 && prev > 0) {
+              const petName = (document.getElementById(nameId)?.textContent || 'Pet').trim();
+              setBattleLog(side === 'enemy' ? `The foe ${petName} was fainted.` : `${petName} was fainted.`);
+              if (window.SoundFX && typeof window.SoundFX.faint === 'function') window.SoundFX.faint();
+            }
+          }
+          if (side === 'player') lastPlayerHP = hp.cur;
+          else lastEnemyHP = hp.cur;
+        });
+        obs.observe(el, { childList: true, characterData: true, subtree: true });
+      }
+
+      // 2) Theo dõi bảng thông báo #battle-log để tự kích hoạt FX khi thấy "<Pet> used <Skill>"
+      function observeBattleLog() {
+        const log = document.getElementById('battle-log');
+        if (!log) return;
+        const obs = new MutationObserver(() => {
+          const text = (log.textContent || '').trim();
+          const mEnemy = text.match(/^The foe\s+(.+?)\s+used\s+([A-Za-z\s\-]+?)(?:[!.]|$)/i);
+          if (mEnemy) {
+            playSkillVisual('enemy', mEnemy[2].trim());
+            return;
+          }
+          const mPlayer = text.match(/^(.+?)\s+used\s+([A-Za-z\s\-]+?)(?:[!.]|$)/i);
+          if (mPlayer) {
+            playSkillVisual('player', mPlayer[2].trim());
+          }
+        });
+        obs.observe(log, { childList: true, characterData: true, subtree: true });
+      }
+
+      // 3) Gắn hiệu ứng thông báo cho nút HP & Flee mà không ghi đè logic app.js
+      function bindActionHooks() {
+        const hpBtn = document.getElementById('btn-use-potion');
+        if (hpBtn) {
+          hpBtn.addEventListener('click', () => {
+            const pName = (document.getElementById('b-p-name')?.textContent || 'Pet').trim();
+            setBattleLog(`${pName} used a Healing Potion!`);
+            playSkillVisual('player', 'Tidal Mist');
+          }, true);
+        }
+        const skillsBox = document.getElementById('battle-skills');
+        if (skillsBox) {
+          skillsBox.addEventListener('click', (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const raw = (btn.textContent || '').trim();
+            const skillName = Object.keys(SKILL_FX_MAP).find(k => raw.toLowerCase().includes(k.toLowerCase()));
+            if (skillName) {
+              const pName = (document.getElementById('b-p-name')?.textContent || 'Pet').trim();
+              setBattleLog(`${pName} used ${skillName}!`);
+              playSkillVisual('player', skillName);
+            }
+          }, true);
+        }
+      }
+
+      // 4) Tự động xáo trộn đáp án A / B / C / D mỗi lần modal câu hỏi xuất hiện
+      function shuffleModalOptions() {
+        const box = document.getElementById('modal-box');
+        if (!box) return;
+        const obs = new MutationObserver(() => {
+          const btns = Array.from(box.querySelectorAll('button'));
+          const optBtns = btns.filter(b => /^[A-D][\.\)\:]\s*/.test((b.textContent || '').trim()));
+          if (optBtns.length === 4 && !box.dataset.shuffledNow) {
+            box.dataset.shuffledNow = '1';
+            const parent = optBtns[0].parentElement;
+            const labels = ['A', 'B', 'C', 'D'];
+            const shuffled = optBtns.slice().sort(() => Math.random() - 0.5);
+            shuffled.forEach((btn, idx) => {
+              btn.textContent = btn.textContent.replace(/^[A-D]([\.\)\:])\s*/, `${labels[idx]}$1 `);
+              parent.appendChild(btn);
+            });
+            setTimeout(() => { delete box.dataset.shuffledNow; }, 120);
+          }
+        });
+        obs.observe(box, { childList: true, subtree: true });
+      }
+
+      // Khởi động khi DOM sẵn sàng
+      window.addEventListener('DOMContentLoaded', () => {
+        ensureFxLayer();
+        observeHP('b-p-hptext', 'player', 'b-p-name');
+        observeHP('b-e-hptext', 'enemy', 'b-e-name');
+        observeBattleLog();
+        bindActionHooks();
+        shuffleModalOptions();
+      });
+
+      // Expose để app.js gọi trực tiếp nếu thầy muốn
+      window.BattleFX = { playSkillVisual, showFloatHP, setBattleLog };
+    })();
+  </script>
 </body>
 </html>
