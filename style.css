@@ -313,6 +313,25 @@ body {
 @media (max-width: 720px) {
   .battle-combatants { flex-direction: column-reverse; align-items: center; }
   .combatant { width: 100%; }
-  .room-pet-spot img { width: 92px; height: 92px; }
   .bag-grid { grid-template-columns: repeat(3, 1fr); }
+
+  /* 1. Con pet nhỏ lại, nằm gọn vào cái ổ bên phải */
+  .room-pet-spot img {
+    width: 68px !important;
+    height: 68px !important;
+    object-fit: contain;
+  }
+  .room-pet-spot {
+    right: 16% !important;
+    bottom: 22% !important;
+  }
+
+  /* 2. Các nút Adventure Maps, My Pets, Bag... xếp lưới gọn 2 hoặc 3 cột */
+  .home-menu-grid,
+  .nav-grid,
+  #home-nav-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+  }
 }
