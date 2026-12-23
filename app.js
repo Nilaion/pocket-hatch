@@ -259,8 +259,6 @@ const App = (() => {
       }
     }
   }
-    }
-  }
 
   async function loginDemoStudent() {
     SoundFX.unlock();
