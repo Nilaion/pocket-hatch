@@ -237,25 +237,28 @@ const App = (() => {
  async function loginWithGoogle() {
     SoundFX.unlock();
     SoundFX.click();
-    if (!isFirebaseOnline) {
-      toast('Firebase keys not configured yet – logging in with Demo Student Gmail below!');
+    if (!isFirebaseOnline || !auth) {
+      toast('Firebase chưa kết nối – dùng Demo bên dưới!');
       return loginDemoStudent();
     }
     const provider = new firebase.auth.GoogleAuthProvider();
-    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
     try {
-      if (isMobile) {
-        await auth.signInWithRedirect(provider);
-        return;
-      }
+      toast('Đang mở đăng nhập Google...');
       const res = await auth.signInWithPopup(provider);
       await handleSignedInEmail(res.user.email, res.user.displayName);
     } catch (e) {
-      try {
-        await auth.signInWithRedirect(provider);
-      } catch (err) {
-        toast('Google Sign-In failed: ' + err.message);
+      // Hiện lỗi rõ ràng trên điện thoại để biết chính xác vì sao bị chặn
+      alert('Lỗi đăng nhập: ' + (e.code || '') + ' - ' + (e.message || e));
+      // Nếu popup bị chặn thì mới thử Redirect
+      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
+        try {
+          await auth.signInWithRedirect(provider);
+        } catch (err) {
+          alert('Lỗi Redirect: ' + (err.message || err));
+        }
       }
+    }
+  }
     }
   }
 
